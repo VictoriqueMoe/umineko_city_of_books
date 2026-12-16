@@ -12,7 +12,8 @@
         },
         "SplashScreen": {
             "backgroundColor": "#0A0612",
-            "showSpinner": false
+            "showSpinner": false,
+            "launchFadeOutDuration": 200
         },
         "CapacitorUpdater": {
             "autoUpdate": false,
