@@ -19,3 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+-keep class androidx.webkit.WebViewCompat {
+    public static androidx.webkit.ScriptHandler addDocumentStartJavaScript(android.webkit.WebView, java.lang.String, java.util.Set);
+}
