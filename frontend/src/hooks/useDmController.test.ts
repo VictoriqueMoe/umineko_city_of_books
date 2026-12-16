@@ -1016,19 +1016,23 @@ describe("useDmController first direct message", () => {
     it("keeps the first message in the draft with the reason when the conversation cannot be opened", async () => {
         // given
         const held = holdFirstDelivery();
+        const unanswered = new Error("network is down");
+        mocks.sendFirstDMMessage.mockRejectedValueOnce(unanswered);
         const { result } = await renderDraft();
+        vi.useFakeTimers();
         act(() => {
             result.current.draftSender?.send({ body: "hello", replyTo: null, attachments: [] });
         });
 
         // when
         await act(async () => {
-            held.fail(new Error("recipient has DMs disabled"));
+            held.fail(unanswered);
+            await vi.runAllTimersAsync();
         });
 
         // then
         expect(result.current.entries).toEqual([
-            expect.objectContaining({ body: "hello", delivery: "failed", error: "recipient has DMs disabled" }),
+            expect.objectContaining({ body: "hello", delivery: "failed", error: "network is down" }),
         ]);
         expect(result.current.activeRoomId).toBeNull();
         expect(result.current.draftRecipient?.id).toBe("u2");
@@ -1074,20 +1078,23 @@ describe("useDmController sending", () => {
     it("keeps a failed message in the open conversation with the reason, ready to retry under the same nonce", async () => {
         // given
         const { result } = await renderLoadedDm();
-        mocks.sendChatMessage.mockRejectedValueOnce(new Error("network is down"));
-        act(() => {
+        const unanswered = new Error("network is down");
+        mocks.sendChatMessage.mockRejectedValueOnce(unanswered).mockRejectedValueOnce(unanswered);
+        vi.useFakeTimers();
+        await act(async () => {
             result.current.sender?.send({ body: "hello", replyTo: null, attachments: [] });
+            await vi.runAllTimersAsync();
         });
-        await settle();
         const nonce = sentNonce();
         mocks.sendChatMessage.mockReturnValueOnce(new Promise(() => {}));
 
         // when
-        act(() => {
+        await act(async () => {
             result.current.retrySend(nonce);
         });
 
         // then
+        expect(mocks.sendChatMessage).toHaveBeenCalledTimes(3);
         expect(mocks.sendChatMessage).toHaveBeenLastCalledWith(
             "room-1",
             expect.objectContaining({ client_nonce: nonce }),

@@ -2,6 +2,7 @@ package overlay
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -18,11 +19,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type overlayMocks struct {
-	repo     *repository.MockOverlayTokenRepository
-	settings *settings.MockService
-	hub      *ws.Hub
-}
+type (
+	overlayMocks struct {
+		repo     *repository.MockOverlayTokenRepository
+		settings *settings.MockService
+		hub      *ws.Hub
+	}
+
+	overlayFrame struct {
+		Type string         `json:"type"`
+		Data overlayPayload `json:"data"`
+	}
+)
 
 func newTestOverlayService(t *testing.T) (Service, *overlayMocks) {
 	repo := repository.NewMockOverlayTokenRepository(t)
@@ -256,6 +264,27 @@ func TestTestFire_NotConnected(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotConnected)
 }
 
+func TestTestFire_SendsTestEventToConnectedOverlay(t *testing.T) {
+	// given
+	svc, m := newTestOverlayService(t)
+	userID := uuid.New()
+	overlay := ws.NewClient(userID, nil)
+	m.hub.Register(overlay)
+
+	// when
+	err := svc.TestFire(userID)
+
+	// then
+	require.NoError(t, err)
+
+	frame, sent := overlay.TryReceive()
+	require.True(t, sent)
+
+	var got overlayFrame
+	require.NoError(t, json.Unmarshal(frame, &got))
+	assert.Equal(t, "test", got.Type)
+}
+
 func TestIsConnected_FalseWhenOffline(t *testing.T) {
 	// given
 	svc, _ := newTestOverlayService(t)
@@ -265,6 +294,19 @@ func TestIsConnected_FalseWhenOffline(t *testing.T) {
 
 	// then
 	assert.False(t, connected)
+}
+
+func TestIsConnected_TrueWhenOverlayRegistered(t *testing.T) {
+	// given
+	svc, m := newTestOverlayService(t)
+	userID := uuid.New()
+	m.hub.Register(ws.NewClient(userID, nil))
+
+	// when
+	connected := svc.IsConnected(userID)
+
+	// then
+	assert.True(t, connected)
 }
 
 func TestDispatchNotification_IgnoresUnmappedType(t *testing.T) {
@@ -288,6 +330,31 @@ func TestDispatchNotification_OfflineIsNoop(t *testing.T) {
 	})
 
 	// then: a mapped type with an offline recipient sends nothing and does not panic
+}
+
+func TestDispatchNotification_SendsMappedEventToConnectedOverlay(t *testing.T) {
+	// given
+	svc, m := newTestOverlayService(t)
+	userID := uuid.New()
+	overlay := ws.NewClient(userID, nil)
+	m.hub.Register(overlay)
+
+	// when
+	svc.DispatchNotification(userID, dto.NotificationResponse{
+		Type:      dto.NotifPostLiked,
+		Actor:     dto.UserResponse{Username: "lambda", DisplayName: "Lambda"},
+		CreatedAt: "2026-06-29T00:00:00Z",
+	})
+
+	// then
+	frame, sent := overlay.TryReceive()
+	require.True(t, sent)
+
+	var got overlayFrame
+	require.NoError(t, json.Unmarshal(frame, &got))
+	assert.Equal(t, "post_liked", got.Type)
+	assert.Equal(t, "liked your post", got.Data.Text)
+	assert.Equal(t, "lambda", got.Data.Actor)
 }
 
 func TestGenerateToken_UniqueAndURLSafe(t *testing.T) {
