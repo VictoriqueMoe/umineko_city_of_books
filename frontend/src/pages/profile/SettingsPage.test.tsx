@@ -311,7 +311,7 @@ describe("SettingsPage avatar and banner", () => {
         setup(options);
 
         // then
-        expect(screen.getByAltText("Banner")).toHaveStyle({ objectPosition: "center 30%" });
+        expect(screen.getByAltText("Banner")).toHaveStyle({ objectPosition: "50% 30%" });
         expect(screen.getByText("Drag to reposition")).toBeInTheDocument();
     });
 });

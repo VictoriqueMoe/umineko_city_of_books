@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { ApiError } from "../../api/client";
 import { createTestQueryClient, providerWrapper } from "../../test-utils/render";
 import type { CreateBannedWordRequest } from "../../types/api";
@@ -85,6 +85,14 @@ const pinnedKey = ["chat", "room", roomId, "pinned"];
 interface PinnedList {
     messages: { id: string }[];
 }
+
+type SendCase = {
+    name: string;
+    useHook: () => { mutateAsync: (variables: never) => Promise<unknown> };
+    variables: unknown;
+    endpoint: Mock;
+    args: unknown[];
+};
 
 const bannedWord: CreateBannedWordRequest = {
     pattern: "goat",
@@ -545,6 +553,96 @@ describe("useSendFirstDMMessage", () => {
         expect(mocks.sendFirstDMMessage).toHaveBeenCalledWith(userId, { body: "a gift", media });
         expect(sent).toEqual({ room: { id: roomId }, message: { id: messageId } });
     });
+});
+
+describe("resending a chat message", () => {
+    const nonce = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+
+    const cases: SendCase[] = [
+        {
+            name: "a room message",
+            useHook: () => useSendChatMessage(),
+            variables: { roomId, body: "are you there", client_nonce: nonce },
+            endpoint: mocks.sendChatMessage,
+            args: [roomId, { body: "are you there", client_nonce: nonce }],
+        },
+        {
+            name: "a first direct message",
+            useHook: () => useSendFirstDMMessage(),
+            variables: { recipientId: userId, body: "are you there", client_nonce: nonce },
+            endpoint: mocks.sendFirstDMMessage,
+            args: [userId, { body: "are you there", client_nonce: nonce }],
+        },
+    ];
+
+    async function settle(useHook: SendCase["useHook"], variables: unknown) {
+        const { wrapper } = harness();
+        const { result } = renderHook(useHook, { wrapper });
+
+        let outcome: unknown;
+        await act(async () => {
+            const settled = result.current.mutateAsync(variables as never).catch((error: unknown) => error);
+            await vi.runAllTimersAsync();
+            outcome = await settled;
+        });
+
+        return outcome;
+    }
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        for (const { endpoint } of cases) {
+            endpoint.mockReset();
+        }
+    });
+
+    it.each(cases)(
+        "sends $name again under the same nonce when the first try got no answer",
+        async ({ useHook, variables, endpoint, args }) => {
+            // given
+            const delivered = { id: messageId };
+            endpoint.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(delivered);
+
+            // when
+            const outcome = await settle(useHook, variables);
+
+            // then
+            expect(endpoint.mock.calls).toEqual([args, args]);
+            expect(outcome).toBe(delivered);
+        },
+    );
+
+    it.each(cases)(
+        "reports the failure of $name when the second try gets no answer either",
+        async ({ useHook, variables, endpoint }) => {
+            // given
+            const unanswered = new TypeError("Failed to fetch");
+            endpoint.mockRejectedValue(unanswered);
+
+            // when
+            const outcome = await settle(useHook, variables);
+
+            // then
+            expect(endpoint).toHaveBeenCalledTimes(2);
+            expect(outcome).toBe(unanswered);
+        },
+    );
+
+    it.each(cases)(
+        "never resends $name once the server has answered with an error",
+        async ({ useHook, variables, endpoint }) => {
+            // given
+            const refused = new ApiError(403, "you are timed out", null);
+            endpoint.mockRejectedValue(refused);
+
+            // when
+            const outcome = await settle(useHook, variables);
+
+            // then
+            expect(endpoint).toHaveBeenCalledOnce();
+            expect(outcome).toBe(refused);
+        },
+    );
 });
 
 describe("useMarkChatRoomRead", () => {

@@ -259,6 +259,14 @@ export function useInviteChatRoomMembers(roomId: string) {
     });
 }
 
+function resendOnceIfUnanswered(failureCount: number, error: Error): boolean {
+    if (error instanceof ApiError) {
+        return false;
+    }
+
+    return failureCount < 1;
+}
+
 export type SendChatMessageInput = SendMessagePayload & {
     roomId: string;
 };
@@ -266,6 +274,7 @@ export type SendChatMessageInput = SendMessagePayload & {
 export function useSendChatMessage() {
     return useMutation({
         mutationFn: ({ roomId, ...payload }: SendChatMessageInput) => sendChatMessage(roomId, payload),
+        retry: resendOnceIfUnanswered,
     });
 }
 
@@ -276,6 +285,7 @@ export type SendFirstDMMessageInput = Omit<SendMessagePayload, "reply_to_id"> & 
 export function useSendFirstDMMessage() {
     return useMutation({
         mutationFn: ({ recipientId, ...payload }: SendFirstDMMessageInput) => sendFirstDMMessage(recipientId, payload),
+        retry: resendOnceIfUnanswered,
     });
 }
 
