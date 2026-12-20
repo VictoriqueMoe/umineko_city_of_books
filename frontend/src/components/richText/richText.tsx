@@ -162,9 +162,9 @@ function parseInline(text: string): InlineNode[] {
     return nodes;
 }
 
-function renderInlineNode(node: InlineNode, key: string): ReactNode {
+function renderInlineNode(node: InlineNode, key: string, withLinks: boolean): ReactNode {
     if (node.kind === "text") {
-        return <Fragment key={key}>{linkify(node.text, key)}</Fragment>;
+        return <Fragment key={key}>{withLinks ? linkify(node.text, key) : node.text}</Fragment>;
     }
     if (node.kind === "code") {
         return (
@@ -173,7 +173,7 @@ function renderInlineNode(node: InlineNode, key: string): ReactNode {
             </code>
         );
     }
-    const inner = node.children.map((child, i) => renderInlineNode(child, `${key}-${i}`));
+    const inner = node.children.map((child, i) => renderInlineNode(child, `${key}-${i}`, withLinks));
     switch (node.tag) {
         case "bold":
             return <strong key={key}>{inner}</strong>;
@@ -213,11 +213,11 @@ function splitSpoilers(text: string): Array<{ type: "text" | "spoiler"; content:
     return parts;
 }
 
-function renderNonSpoiler(text: string, keyPrefix: string): ReactNode[] {
-    return parseInline(text).map((node, i) => renderInlineNode(node, `${keyPrefix}-${i}`));
+function renderNonSpoiler(text: string, keyPrefix: string, withLinks: boolean): ReactNode[] {
+    return parseInline(text).map((node, i) => renderInlineNode(node, `${keyPrefix}-${i}`, withLinks));
 }
 
-function renderInline(text: string, keyPrefix: string): ReactNode[] {
+function renderInline(text: string, keyPrefix: string, withLinks: boolean): ReactNode[] {
     const parts = splitSpoilers(text);
     const nodes: ReactNode[] = [];
     for (let i = 0; i < parts.length; i++) {
@@ -226,11 +226,15 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
         if (part.type === "spoiler") {
             nodes.push(
                 <span key={key} className="rich-spoiler" title="Hover to reveal">
-                    {renderColours(part.content, renderNonSpoiler, `${key}s`)}
+                    {renderColours(part.content, (inner, k) => renderNonSpoiler(inner, k, withLinks), `${key}s`)}
                 </span>,
             );
         } else {
-            nodes.push(<Fragment key={key}>{renderColours(part.content, renderNonSpoiler, `${key}n`)}</Fragment>);
+            nodes.push(
+                <Fragment key={key}>
+                    {renderColours(part.content, (inner, k) => renderNonSpoiler(inner, k, withLinks), `${key}n`)}
+                </Fragment>,
+            );
         }
     }
     return nodes;
@@ -266,12 +270,12 @@ export function renderRich(text: string): ReactNode[] {
         if (block.type === "quote") {
             nodes.push(
                 <blockquote key={key} dir="auto" className="rich-quote">
-                    {renderInline(block.content, `${key}i`)}
+                    {renderInline(block.content, `${key}i`, true)}
                 </blockquote>,
             );
             continue;
         }
-        nodes.push(<Fragment key={key}>{renderInline(block.content, `${key}i`)}</Fragment>);
+        nodes.push(<Fragment key={key}>{renderInline(block.content, `${key}i`, true)}</Fragment>);
     }
     return nodes;
 }
@@ -296,7 +300,7 @@ export function renderRichInline(text: string): ReactNode[] {
         nodes.push(
             <Fragment key={key}>
                 {separator}
-                {renderInline(content, `${key}i`)}
+                {renderInline(content, `${key}i`, false)}
             </Fragment>,
         );
     }

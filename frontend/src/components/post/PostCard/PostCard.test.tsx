@@ -546,6 +546,33 @@ describe("PostCard", () => {
         expect(screen.getByText("Kanon")).toBeInTheDocument();
         expect(screen.getByText("Shannon")).toBeInTheDocument();
         expect(screen.getByText("3 votes")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Submit Vote" })).toBeInTheDocument();
+        expect(screen.queryByText("67%")).not.toBeInTheDocument();
+    });
+
+    it("shows the post's author the results of their own poll instead of a vote", () => {
+        // given
+        const author = makeUser({ id: "poll-author" });
+        const poll: Poll = {
+            id: "poll-1",
+            options: [
+                { id: 0, label: "Kanon", vote_count: 2, percent: 66.6 },
+                { id: 1, label: "Shannon", vote_count: 1, percent: 33.4 },
+            ],
+            total_votes: 3,
+            user_voted_option: null,
+            expired: false,
+            expires_at: "2126-01-01T00:00:00Z",
+            duration_seconds: 86400,
+        };
+
+        // when
+        renderCard(makePost({ poll, author }), { user: author });
+
+        // then
+        expect(screen.getByText("67%")).toBeInTheDocument();
+        expect(screen.getByText("33%")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Submit Vote" })).not.toBeInTheDocument();
     });
 
     it("renders a gif instead of text when the body is nothing but a giphy link", () => {

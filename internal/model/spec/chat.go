@@ -188,6 +188,13 @@ type (
 		Limit    int
 	}
 
+	ChatMessageNewerPage struct {
+		RoomID   uuid.UUID
+		ViewerID uuid.UUID
+		After    string
+		Limit    int
+	}
+
 	ChatMessageSearch struct {
 		ViewerID uuid.UUID
 		RoomID   uuid.UUID

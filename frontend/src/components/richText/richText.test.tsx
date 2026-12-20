@@ -373,4 +373,22 @@ describe("renderRichInline", () => {
         expect(container.textContent).not.toContain("\n");
         expect(container.textContent).toContain("the witch said first line second line");
     });
+
+    it.each([
+        { name: "a WaifuVault video", text: "look https://waifuvault.moe/f/beatrice.mp4" },
+        { name: "a WaifuVault image", text: "look https://waifuvault.moe/f/beatrice.png" },
+        { name: "an external link", text: "look https://www.youtube.com/watch?v=F9bx6k7-hko" },
+        { name: "a link to the site itself", text: "look https://whentheycry.social/theories/1" },
+        { name: "a mention of a known user", text: "look @beatrice" },
+    ])("keeps $name as plain text", ({ text }) => {
+        // given
+        const mentionResolver = { isKnown: () => true, request: vi.fn() };
+
+        // when
+        const { container } = renderWithProviders(<div>{renderRichInline(text)}</div>, { mentionResolver });
+
+        // then
+        expect(container.textContent).toBe(text);
+        expect(container.querySelector("a, img, video")).toBeNull();
+    });
 });

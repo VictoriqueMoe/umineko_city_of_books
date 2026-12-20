@@ -15,18 +15,16 @@ function define(target: object, key: string, value: unknown): void {
     Object.defineProperty(target, key, { configurable: true, writable: true, value });
 }
 
-if (!window.matchMedia) {
-    define(window, "matchMedia", (query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        dispatchEvent: () => false,
-    }));
-}
+define(window, "matchMedia", (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+}));
 
 define(globalThis, "ResizeObserver", MockObserver);
 define(globalThis, "IntersectionObserver", MockObserver);

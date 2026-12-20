@@ -36,6 +36,7 @@ vi.mock("../MessageBubble/MessageBubble", () => ({
         canEdit,
         senderIsStaff,
         onReply,
+        onJump,
         onPinToggle,
         onReactionToggle,
         onEditStart,
@@ -57,6 +58,7 @@ vi.mock("../MessageBubble/MessageBubble", () => ({
         canEdit?: boolean;
         senderIsStaff?: boolean;
         onReply?: (msg: ChatMessage) => void;
+        onJump?: (messageId: string, createdAt?: string) => void;
         onPinToggle?: (msg: ChatMessage) => void;
         onReactionToggle?: (msg: ChatMessage, emoji: string) => void;
         onEditStart?: (msg: ChatMessage) => void;
@@ -96,6 +98,9 @@ vi.mock("../MessageBubble/MessageBubble", () => ({
                 )}
                 <button type="button" onClick={() => onReply?.(message)}>
                     reply to {message.id}
+                </button>
+                <button type="button" onClick={() => onJump?.("m0", "2026-01-01T00:00:00Z")}>
+                    jump from {message.id}
                 </button>
                 <button type="button" onClick={() => onReactionToggle?.(message, "❤")}>
                     react to {message.id}
@@ -158,12 +163,14 @@ interface ListOptions {
     onDiscardSend?: MessageListProps["onDiscardSend"];
     hasMore?: boolean;
     loadingMore?: boolean;
+    gaps?: MessageListProps["gaps"];
     highlightedMessageId?: string | null;
     editingMessageId?: string | null;
     viewerTimedOut?: boolean;
     readReceipts?: Record<string, Record<string, string>>;
     matchesViewerMention?: ((body: string) => boolean) | null;
     onReply?: MessageListProps["onReply"];
+    onJump?: MessageListProps["onJump"];
     onStartEditing?: MessageListProps["onStartEditing"];
     onCancelEditing?: MessageListProps["onCancelEditing"];
     onToggleReaction?: MessageListProps["onToggleReaction"];
@@ -179,6 +186,8 @@ function makeProps(options: ListOptions = {}): MessageListProps {
         entries: options.messages ?? [],
         hasMore: options.hasMore ?? false,
         loadingMore: options.loadingMore ?? false,
+        gaps: options.gaps ?? [],
+        onLoadGap: vi.fn(),
         highlightedMessageId: options.highlightedMessageId ?? null,
         editingMessageId: options.editingMessageId ?? null,
         viewerTimedOut: options.viewerTimedOut ?? false,
@@ -190,6 +199,7 @@ function makeProps(options: ListOptions = {}): MessageListProps {
         onScroll: vi.fn(),
         onLightbox: vi.fn(),
         onReply: options.onReply ?? vi.fn(),
+        onJump: options.onJump ?? vi.fn(),
         onStartEditing: options.onStartEditing ?? vi.fn(),
         onCancelEditing: options.onCancelEditing ?? vi.fn(),
         onToggleReaction: options.onToggleReaction ?? vi.fn(),
@@ -519,6 +529,46 @@ describe("MessageList, the surface both room kinds share", () => {
             // then
             expect(fresh).toHaveBeenCalledWith(message, "❤");
             expect(stale).not.toHaveBeenCalled();
+        });
+
+        it(`marks where messages of ${kind.name} are missing, right above the message that follows them`, () => {
+            // given
+            const old = makeMessage({ id: "m1", created_at: "2026-07-01T00:00:00Z" });
+            const recent = makeMessage({ id: "m2" });
+            const gap = {
+                after: { id: "m1", created_at: old.created_at },
+                before: { id: "m2", created_at: recent.created_at },
+            };
+
+            // when
+            renderList({ room: kind.makeRoom(), messages: [old, recent], gaps: [gap] });
+
+            // then
+            const row = screen.getByText("Loading the messages in between...");
+            expect(row.previousElementSibling).toBe(screen.getByTestId("bubble-m1"));
+            expect(row.nextElementSibling).toBe(screen.getByTestId("bubble-m2"));
+        });
+
+        it(`jumps to the quoted message of ${kind.name} from a delivered reply and from one still being sent`, async () => {
+            // given
+            const onJump = vi.fn();
+            const user = userEvent.setup();
+            renderList({
+                room: kind.makeRoom(),
+                onJump,
+                messages: [makeMessage({ id: "m1" }), makePendingSend({ nonce: "n1" })],
+            });
+
+            // when
+            for (const button of screen.getAllByRole("button", { name: /^jump from/ })) {
+                await user.click(button);
+            }
+
+            // then
+            expect(onJump.mock.calls).toEqual([
+                ["m0", "2026-01-01T00:00:00Z"],
+                ["m0", "2026-01-01T00:00:00Z"],
+            ]);
         });
 
         it(`keeps one reply handler for ${kind.name} across a re-render so a memoised bubble is not invalidated`, () => {

@@ -51,6 +51,8 @@ export function MobileDmView({ controller, thread }: { controller: DmController;
         discardSend,
         hasMore,
         loadingMore,
+        gaps,
+        loadGap,
         messagesContainerRef,
         messagesContentRef,
         messagesEndRef,
@@ -264,6 +266,8 @@ export function MobileDmView({ controller, thread }: { controller: DmController;
                 entries={entries}
                 hasMore={hasMore}
                 loadingMore={loadingMore}
+                gaps={gaps}
+                onLoadGap={loadGap}
                 highlightedMessageId={thread.anchor.highlightedMsgId}
                 editingMessageId={editingMessageId}
                 viewerTimedOut={thread.viewerTimedOut}
@@ -275,6 +279,7 @@ export function MobileDmView({ controller, thread }: { controller: DmController;
                 onScroll={handleDmScroll}
                 onLightbox={setLightboxSrc}
                 onReply={setReplyingTo}
+                onJump={thread.anchor.handleJumpToMessage}
                 onStartEditing={startEditing}
                 onCancelEditing={cancelEditing}
                 onToggleReaction={handleReactionToggle}

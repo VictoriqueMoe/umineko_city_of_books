@@ -28,6 +28,8 @@ export function makeRoomController(overrides: Partial<RoomController> = {}): Roo
             discardSend: session.discardSend,
             hasMore: session.hasMore,
             loadingMore: session.loadingMore,
+            gaps: session.gaps,
+            loadGap: session.loadGap,
             containerRef: session.containerRef,
             contentRef: session.contentRef,
             endRef: session.endRef,

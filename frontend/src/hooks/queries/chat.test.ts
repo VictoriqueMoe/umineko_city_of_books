@@ -9,6 +9,7 @@ import { queryKeys, type RoomsListParams } from "../../api/queryKeys";
 import {
     fetchResolveDMRoom,
     fetchRoomMessages,
+    fetchRoomMessagesAfter,
     fetchRoomMessagesBefore,
     useChatRoomBannedWords,
     useChatRoomBans,
@@ -28,6 +29,7 @@ const endpoints = vi.hoisted(() => ({
     getChatRoomPinnedMessages: vi.fn(),
     getChatUnreadCount: vi.fn(),
     getRoomMessages: vi.fn(),
+    getRoomMessagesAfter: vi.fn(),
     getRoomMessagesBefore: vi.fn(),
     getUserRooms: vi.fn(),
     listChatRoomBans: vi.fn(),
@@ -85,13 +87,14 @@ beforeEach(() => {
 describe("the message history seam", () => {
     it("is the transport call itself, so nothing is renamed on the way through", () => {
         // given
-        const { getRoomMessages, getRoomMessagesBefore } = endpoints;
+        const { getRoomMessages, getRoomMessagesAfter, getRoomMessagesBefore } = endpoints;
 
         // when
-        const seam = { fetchRoomMessages, fetchRoomMessagesBefore };
+        const seam = { fetchRoomMessages, fetchRoomMessagesAfter, fetchRoomMessagesBefore };
 
         // then
         expect(seam.fetchRoomMessages).toBe(getRoomMessages);
+        expect(seam.fetchRoomMessagesAfter).toBe(getRoomMessagesAfter);
         expect(seam.fetchRoomMessagesBefore).toBe(getRoomMessagesBefore);
     });
 });

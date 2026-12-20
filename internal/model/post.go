@@ -73,9 +73,9 @@ func (r *PostRow) ToResponse(media []PostMediaRow) dto.PostResponse {
 	}
 }
 
-func (p *PollRow) ToResponse(options []PollOptionRow, votedOption *int) *dto.PollResponse {
+func (p *PollRow) ToResponse(options []PollOptionRow, votedOption *int, ownPoll bool) *dto.PollResponse {
 	expired := time.Now().UTC().After(ParseTime(p.ExpiresAt))
-	showResults := votedOption != nil || expired
+	showResults := votedOption != nil || expired || ownPoll
 
 	totalVotes := 0
 	for _, o := range options {

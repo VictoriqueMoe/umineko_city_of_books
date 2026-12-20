@@ -2279,6 +2279,89 @@ func (_c *MockChatDAO_GetMessages_Call) RunAndReturn(run func(ctx context.Contex
 	return _c
 }
 
+// GetMessagesAfter provides a mock function for the type MockChatDAO
+func (_mock *MockChatDAO) GetMessagesAfter(ctx context.Context, q spec.ChatMessageNewerPage, tx ...*sql.Tx) ([]model.ChatMessageRow, error) {
+	var tmpRet mock.Arguments
+	if len(tx) > 0 {
+		tmpRet = _mock.Called(ctx, q, tx)
+	} else {
+		tmpRet = _mock.Called(ctx, q)
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetMessagesAfter")
+	}
+
+	var r0 []model.ChatMessageRow
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, spec.ChatMessageNewerPage, ...*sql.Tx) ([]model.ChatMessageRow, error)); ok {
+		return returnFunc(ctx, q, tx...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, spec.ChatMessageNewerPage, ...*sql.Tx) []model.ChatMessageRow); ok {
+		r0 = returnFunc(ctx, q, tx...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]model.ChatMessageRow)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, spec.ChatMessageNewerPage, ...*sql.Tx) error); ok {
+		r1 = returnFunc(ctx, q, tx...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockChatDAO_GetMessagesAfter_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetMessagesAfter'
+type MockChatDAO_GetMessagesAfter_Call struct {
+	*mock.Call
+}
+
+// GetMessagesAfter is a helper method to define mock.On call
+//   - ctx context.Context
+//   - q spec.ChatMessageNewerPage
+//   - tx ...*sql.Tx
+func (_e *MockChatDAO_Expecter) GetMessagesAfter(ctx any, q any, tx ...any) *MockChatDAO_GetMessagesAfter_Call {
+	return &MockChatDAO_GetMessagesAfter_Call{Call: _e.mock.On("GetMessagesAfter",
+		append([]any{ctx, q}, tx...)...)}
+}
+
+func (_c *MockChatDAO_GetMessagesAfter_Call) Run(run func(ctx context.Context, q spec.ChatMessageNewerPage, tx ...*sql.Tx)) *MockChatDAO_GetMessagesAfter_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 spec.ChatMessageNewerPage
+		if args[1] != nil {
+			arg1 = args[1].(spec.ChatMessageNewerPage)
+		}
+		var arg2 []*sql.Tx
+		var variadicArgs []*sql.Tx
+		if len(args) > 2 {
+			variadicArgs = args[2].([]*sql.Tx)
+		}
+		arg2 = variadicArgs
+		run(
+			arg0,
+			arg1,
+			arg2...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockChatDAO_GetMessagesAfter_Call) Return(chatMessageRows []model.ChatMessageRow, err error) *MockChatDAO_GetMessagesAfter_Call {
+	_c.Call.Return(chatMessageRows, err)
+	return _c
+}
+
+func (_c *MockChatDAO_GetMessagesAfter_Call) RunAndReturn(run func(ctx context.Context, q spec.ChatMessageNewerPage, tx ...*sql.Tx) ([]model.ChatMessageRow, error)) *MockChatDAO_GetMessagesAfter_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetMessagesBefore provides a mock function for the type MockChatDAO
 func (_mock *MockChatDAO) GetMessagesBefore(ctx context.Context, q spec.ChatMessageCursorPage, tx ...*sql.Tx) ([]model.ChatMessageRow, error) {
 	var tmpRet mock.Arguments

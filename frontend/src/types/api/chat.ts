@@ -93,6 +93,7 @@ export interface ChatMessageReplyPreview {
     sender_id: string;
     sender_name: string;
     body: string;
+    created_at?: string;
 }
 
 export interface ReactionGroup {

@@ -23,8 +23,36 @@ function makeState(overrides: Partial<MessageListState> = {}): MessageListState 
         roomId: "room-1",
         messages: [],
         hasMore: false,
+        gaps: [],
         ...overrides,
     };
+}
+
+function day(n: number): ChatMessage {
+    const padded = String(n).padStart(2, "0");
+
+    return makeMessage({ id: `d${padded}`, created_at: `2026-01-${padded}T00:00:00Z` });
+}
+
+function days(from: number, to: number): ChatMessage[] {
+    const run: ChatMessage[] = [];
+    for (let n = from; n <= to; n++) {
+        run.push(day(n));
+    }
+
+    return run;
+}
+
+function gapIds(state: MessageListState): string[] {
+    return state.gaps.map(gap => `${gap.after.id}..${gap.before.id}`);
+}
+
+function jumped(): MessageListState {
+    return messageListReducer(makeState({ messages: days(20, 22) }), {
+        type: "gapLoaded",
+        roomId: "room-1",
+        messages: days(3, 5),
+    });
 }
 
 function ids(messages: ChatMessage[]): string[] {
@@ -299,7 +327,7 @@ describe("messageListReducer", () => {
         });
 
         // then
-        expect(next).toEqual({ roomId: "room-2", messages: [makeMessage({ id: "m1" })], hasMore: false });
+        expect(next).toEqual({ roomId: "room-2", messages: [makeMessage({ id: "m1" })], hasMore: false, gaps: [] });
     });
 
     it("appends an inbound message", () => {
@@ -502,6 +530,186 @@ describe("messageListReducer", () => {
 
         // then
         expect(next.hasMore).toBe(false);
+    });
+
+    it("remembers the hole a jump to an old message leaves behind", () => {
+        // given
+        const state = makeState({ messages: days(20, 22) });
+
+        // when
+        const next = messageListReducer(state, { type: "gapLoaded", roomId: "room-1", messages: days(3, 5) });
+
+        // then
+        expect(gapIds(next)).toEqual(["d05..d20"]);
+    });
+
+    it("leaves no hole when the page jumped to runs into what is already held", () => {
+        // given
+        const state = makeState({ messages: days(5, 8) });
+
+        // when
+        const next = messageListReducer(state, { type: "gapLoaded", roomId: "room-1", messages: days(3, 5) });
+
+        // then
+        expect(ids(next.messages)).toEqual(["d03", "d04", "d05", "d06", "d07", "d08"]);
+        expect(gapIds(next)).toEqual([]);
+    });
+
+    it("splits a hole in two when the viewer jumps into the middle of it", () => {
+        // given
+        const state = jumped();
+
+        // when
+        const next = messageListReducer(state, { type: "gapLoaded", roomId: "room-1", messages: days(10, 12) });
+
+        // then
+        expect(gapIds(next)).toEqual(["d05..d10", "d12..d20"]);
+    });
+
+    const fillCases: {
+        name: string;
+        edge: "after" | "before";
+        page: ChatMessage[];
+        wantIds: string[];
+        wantGaps: string[];
+    }[] = [
+        {
+            name: "moves the hole down when the page after the old message does not reach the recent ones",
+            edge: "after",
+            page: days(6, 8),
+            wantIds: ["d03", "d04", "d05", "d06", "d07", "d08", "d20", "d21", "d22"],
+            wantGaps: ["d08..d20"],
+        },
+        {
+            name: "closes the hole when the page after the old message reaches the recent ones",
+            edge: "after",
+            page: days(18, 20),
+            wantIds: ["d03", "d04", "d05", "d18", "d19", "d20", "d21", "d22"],
+            wantGaps: [],
+        },
+        {
+            name: "closes the hole when nothing was sent after the old message",
+            edge: "after",
+            page: [],
+            wantIds: ["d03", "d04", "d05", "d20", "d21", "d22"],
+            wantGaps: [],
+        },
+        {
+            name: "moves the hole up when the page before the recent messages does not reach the old one",
+            edge: "before",
+            page: days(17, 19),
+            wantIds: ["d03", "d04", "d05", "d17", "d18", "d19", "d20", "d21", "d22"],
+            wantGaps: ["d05..d17"],
+        },
+        {
+            name: "closes the hole when the page before the recent messages reaches the old one",
+            edge: "before",
+            page: [...days(4, 5), ...days(18, 19)],
+            wantIds: ["d03", "d04", "d05", "d18", "d19", "d20", "d21", "d22"],
+            wantGaps: [],
+        },
+    ];
+
+    for (const fillCase of fillCases) {
+        it(fillCase.name, () => {
+            // given
+            const state = jumped();
+
+            // when
+            const next = messageListReducer(state, {
+                type: "gapFilled",
+                roomId: "room-1",
+                gap: state.gaps[0],
+                edge: fillCase.edge,
+                messages: fillCase.page,
+            });
+
+            // then
+            expect(ids(next.messages)).toEqual(fillCase.wantIds);
+            expect(gapIds(next)).toEqual(fillCase.wantGaps);
+        });
+    }
+
+    it("ignores a page for a hole that is no longer there", () => {
+        // given
+        const state = jumped();
+        const gap = state.gaps[0];
+        const closed = messageListReducer(state, {
+            type: "gapFilled",
+            roomId: "room-1",
+            gap,
+            edge: "after",
+            messages: [],
+        });
+
+        // when
+        const next = messageListReducer(closed, {
+            type: "gapFilled",
+            roomId: "room-1",
+            gap,
+            edge: "after",
+            messages: days(6, 8),
+        });
+
+        // then
+        expect(next).toBe(closed);
+    });
+
+    it("keeps the hole in place when the message on its recent side is deleted", () => {
+        // given
+        const state = jumped();
+
+        // when
+        const next = messageListReducer(state, {
+            type: "messagesPatched",
+            roomId: "room-1",
+            patch: current => current.filter(m => m.id !== "d20"),
+        });
+
+        // then
+        expect(gapIds(next)).toEqual(["d05..d21"]);
+    });
+
+    it("drops the hole once the old side has been trimmed away", () => {
+        // given
+        const state = jumped();
+
+        // when
+        const next = messageListReducer(state, {
+            type: "messageReceived",
+            roomId: "room-1",
+            message: day(23),
+            limit: 4,
+        });
+
+        // then
+        expect(ids(next.messages)).toEqual(["d20", "d21", "d22", "d23"]);
+        expect(gapIds(next)).toEqual([]);
+        expect(next.hasMore).toBe(true);
+    });
+
+    it("remembers the hole when more was missed while offline than one resync brings back", () => {
+        // given
+        const state = makeState({ messages: days(3, 5) });
+
+        // when
+        const next = messageListReducer(state, { type: "resynced", roomId: "room-1", messages: days(20, 22) });
+
+        // then
+        expect(ids(next.messages)).toEqual(["d03", "d04", "d05", "d20", "d21", "d22"]);
+        expect(gapIds(next)).toEqual(["d05..d20"]);
+    });
+
+    it("puts what a resync brings back before a message that arrived live in the meantime", () => {
+        // given
+        const state = makeState({ messages: [...days(3, 5), day(8)] });
+
+        // when
+        const next = messageListReducer(state, { type: "resynced", roomId: "room-1", messages: days(4, 8) });
+
+        // then
+        expect(ids(next.messages)).toEqual(["d03", "d04", "d05", "d06", "d07", "d08"]);
+        expect(gapIds(next)).toEqual([]);
     });
 
     it("takes the has more flag from the end of a page load", () => {

@@ -52,6 +52,7 @@ type (
 		SenderID   uuid.UUID `json:"sender_id"`
 		SenderName string    `json:"sender_name"`
 		Body       string    `json:"body"`
+		CreatedAt  string    `json:"created_at"`
 	}
 
 	ResolveDMResponse struct {

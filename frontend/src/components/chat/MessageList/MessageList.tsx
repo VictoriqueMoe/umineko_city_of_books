@@ -1,5 +1,6 @@
 import { memo, useCallback, useMemo, type ReactNode, type Ref } from "react";
 import { seenLabel } from "../../../domain/chat/dm";
+import type { MessageGap } from "../../../domain/chat/messageStore";
 import { messagePermalink } from "../../../domain/chat/permalink";
 import {
     isPendingSend,
@@ -16,6 +17,7 @@ import { siteUrl } from "../../../platform/siteOrigin";
 import { errorMessage } from "../../../utils/errorMessage";
 import { type ReplyTarget } from "../ChatComposer/ChatComposer";
 import { MessageBubble } from "../MessageBubble/MessageBubble";
+import { MessageGapRow } from "../MessageGapRow/MessageGapRow";
 
 const NO_READ_RECEIPTS: Record<string, Record<string, string>> = {};
 const LINK_COPIED = "Link copied";
@@ -36,6 +38,8 @@ export interface MessageListProps {
     entries: ThreadEntry[];
     hasMore: boolean;
     loadingMore: boolean;
+    gaps: MessageGap[];
+    onLoadGap: (gap: MessageGap, rowTop: number) => Promise<void>;
     editingMessageId: string | null;
     highlightedMessageId?: string | null;
     viewerTimedOut?: boolean;
@@ -47,6 +51,7 @@ export interface MessageListProps {
     onScroll: () => void;
     onLightbox: (src: string) => void;
     onReply: (target: ReplyTarget) => void;
+    onJump: (messageId: string, createdAt?: string) => void;
     onStartEditing: (message: ChatMessage) => void;
     onCancelEditing: () => void;
     onToggleReaction: (message: ChatMessage, emoji: string) => void;
@@ -67,6 +72,8 @@ function MessageListBase({
     entries,
     hasMore,
     loadingMore,
+    gaps,
+    onLoadGap,
     editingMessageId,
     highlightedMessageId = null,
     viewerTimedOut = false,
@@ -78,6 +85,7 @@ function MessageListBase({
     onScroll,
     onLightbox,
     onReply,
+    onJump,
     onStartEditing,
     onCancelEditing,
     onToggleReaction,
@@ -134,7 +142,7 @@ function MessageListBase({
                         {loadingMore ? "Loading older messages..." : "Scroll up for more"}
                     </div>
                 )}
-                {entries.map((entry, idx) => {
+                {entries.flatMap((entry, idx) => {
                     if (isPendingSend(entry)) {
                         return (
                             <MessageBubble
@@ -145,6 +153,7 @@ function MessageListBase({
                                 onRetrySend={onRetrySend}
                                 onDiscardSend={onDiscardSend}
                                 onLightbox={onLightbox}
+                                onJump={onJump}
                             />
                         );
                     }
@@ -155,7 +164,7 @@ function MessageListBase({
                             ? seenLabel(entry, idx, entries, room, viewer.id, readReceipts)
                             : null;
 
-                    return (
+                    const bubble = (
                         <MessageBubble
                             key={threadEntryKey(entry)}
                             message={entry}
@@ -169,6 +178,7 @@ function MessageListBase({
                             seenLabel={label}
                             onLightbox={onLightbox}
                             onReply={handleReply}
+                            onJump={onJump}
                             onReactionToggle={onToggleReaction}
                             onPinToggle={canPin ? onTogglePin : undefined}
                             onDelete={onDelete}
@@ -184,6 +194,21 @@ function MessageListBase({
                             senderIsStaff={isSiteStaff(entry.sender.role)}
                         />
                     );
+
+                    const gap = gaps.find(candidate => candidate.before.id === entry.id);
+                    if (!gap) {
+                        return bubble;
+                    }
+
+                    return [
+                        <MessageGapRow
+                            key={`gap:${gap.after.id}:${gap.before.id}`}
+                            gap={gap}
+                            className={classes.loadMoreBar}
+                            onLoad={onLoadGap}
+                        />,
+                        bubble,
+                    ];
                 })}
                 <div ref={endRef} />
             </div>

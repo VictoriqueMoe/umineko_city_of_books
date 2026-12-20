@@ -576,7 +576,7 @@ SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url
        pmem.nickname AS reply_member_nickname,
        pu.display_name AS reply_display_name,
        pu.username AS reply_username,
-       parent.body AS reply_to_body,
+       parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
        cm.pinned_at, cm.pinned_by, cm.edited_at,
        COALESCE(mem.nickname, '')::text AS sender_nickname,
        COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
@@ -608,6 +608,7 @@ type GetChatMessageByIDRow struct {
 	ReplyDisplayName    sql.NullString
 	ReplyUsername       sql.NullString
 	ReplyToBody         sql.NullString
+	ReplyToCreatedAt    sql.NullTime
 	PinnedAt            sql.NullTime
 	PinnedBy            *uuid.UUID
 	EditedAt            sql.NullTime
@@ -636,6 +637,7 @@ func (q *Queries) GetChatMessageByID(ctx context.Context, id uuid.UUID) (GetChat
 		&i.ReplyDisplayName,
 		&i.ReplyUsername,
 		&i.ReplyToBody,
+		&i.ReplyToCreatedAt,
 		&i.PinnedAt,
 		&i.PinnedBy,
 		&i.EditedAt,
@@ -654,7 +656,7 @@ SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url
        pmem.nickname AS reply_member_nickname,
        pu.display_name AS reply_display_name,
        pu.username AS reply_username,
-       parent.body AS reply_to_body,
+       parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
        cm.pinned_at, cm.pinned_by, cm.edited_at,
        COALESCE(mem.nickname, '')::text AS sender_nickname,
        COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
@@ -691,6 +693,7 @@ type GetChatMessageBySenderNonceRow struct {
 	ReplyDisplayName    sql.NullString
 	ReplyUsername       sql.NullString
 	ReplyToBody         sql.NullString
+	ReplyToCreatedAt    sql.NullTime
 	PinnedAt            sql.NullTime
 	PinnedBy            *uuid.UUID
 	EditedAt            sql.NullTime
@@ -719,6 +722,7 @@ func (q *Queries) GetChatMessageBySenderNonce(ctx context.Context, arg GetChatMe
 		&i.ReplyDisplayName,
 		&i.ReplyUsername,
 		&i.ReplyToBody,
+		&i.ReplyToCreatedAt,
 		&i.PinnedAt,
 		&i.PinnedBy,
 		&i.EditedAt,
@@ -1170,7 +1174,7 @@ SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url
        pmem.nickname AS reply_member_nickname,
        pu.display_name AS reply_display_name,
        pu.username AS reply_username,
-       parent.body AS reply_to_body,
+       parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
        cm.pinned_at, cm.pinned_by, cm.edited_at,
        COALESCE(mem.nickname, '')::text AS sender_nickname,
        COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
@@ -1210,6 +1214,7 @@ type InsertChatMessageRow struct {
 	ReplyDisplayName    sql.NullString
 	ReplyUsername       sql.NullString
 	ReplyToBody         sql.NullString
+	ReplyToCreatedAt    sql.NullTime
 	PinnedAt            sql.NullTime
 	PinnedBy            *uuid.UUID
 	EditedAt            sql.NullTime
@@ -1245,6 +1250,7 @@ func (q *Queries) InsertChatMessage(ctx context.Context, arg InsertChatMessagePa
 		&i.ReplyDisplayName,
 		&i.ReplyUsername,
 		&i.ReplyToBody,
+		&i.ReplyToCreatedAt,
 		&i.PinnedAt,
 		&i.PinnedBy,
 		&i.EditedAt,
@@ -1375,7 +1381,7 @@ SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url
        pmem.nickname AS reply_member_nickname,
        pu.display_name AS reply_display_name,
        pu.username AS reply_username,
-       parent.body AS reply_to_body,
+       parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
        cm.pinned_at, cm.pinned_by, cm.edited_at,
        COALESCE(mem.nickname, '')::text AS sender_nickname,
        COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
@@ -1428,6 +1434,7 @@ type ListChatRoomLinkAttachmentsRow struct {
 	ReplyDisplayName    sql.NullString
 	ReplyUsername       sql.NullString
 	ReplyToBody         sql.NullString
+	ReplyToCreatedAt    sql.NullTime
 	PinnedAt            sql.NullTime
 	PinnedBy            *uuid.UUID
 	EditedAt            sql.NullTime
@@ -1468,6 +1475,7 @@ func (q *Queries) ListChatRoomLinkAttachments(ctx context.Context, arg ListChatR
 			&i.ReplyDisplayName,
 			&i.ReplyUsername,
 			&i.ReplyToBody,
+			&i.ReplyToCreatedAt,
 			&i.PinnedAt,
 			&i.PinnedBy,
 			&i.EditedAt,
@@ -1496,7 +1504,7 @@ SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url
        pmem.nickname AS reply_member_nickname,
        pu.display_name AS reply_display_name,
        pu.username AS reply_username,
-       parent.body AS reply_to_body,
+       parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
        cm.pinned_at, cm.pinned_by, cm.edited_at,
        COALESCE(mem.nickname, '')::text AS sender_nickname,
        COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
@@ -1549,6 +1557,7 @@ type ListChatRoomMediaAttachmentsRow struct {
 	ReplyDisplayName    sql.NullString
 	ReplyUsername       sql.NullString
 	ReplyToBody         sql.NullString
+	ReplyToCreatedAt    sql.NullTime
 	PinnedAt            sql.NullTime
 	PinnedBy            *uuid.UUID
 	EditedAt            sql.NullTime
@@ -1589,6 +1598,7 @@ func (q *Queries) ListChatRoomMediaAttachments(ctx context.Context, arg ListChat
 			&i.ReplyDisplayName,
 			&i.ReplyUsername,
 			&i.ReplyToBody,
+			&i.ReplyToCreatedAt,
 			&i.PinnedAt,
 			&i.PinnedBy,
 			&i.EditedAt,
@@ -1674,7 +1684,7 @@ func (q *Queries) ListChatRoomMemberAvatarURLs(ctx context.Context, roomID uuid.
 const listChatRoomMessages = `-- name: ListChatRoomMessages :many
 SELECT sub.id, sub.room_id, sub.sender_id, sub.username, sub.display_name, sub.avatar_url,
        sub.sender_role, sub.body, sub.is_system, sub.created_at, sub.reply_to_id,
-       sub.reply_to_sender_id, sub.reply_member_nickname, sub.reply_display_name, sub.reply_username, sub.reply_to_body,
+       sub.reply_to_sender_id, sub.reply_member_nickname, sub.reply_display_name, sub.reply_username, sub.reply_to_body, sub.reply_to_created_at,
        sub.pinned_at, sub.pinned_by, sub.edited_at, sub.sender_nickname, sub.sender_member_avatar, sub.client_nonce
 FROM (
     SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url,
@@ -1684,7 +1694,7 @@ FROM (
            pmem.nickname AS reply_member_nickname,
            pu.display_name AS reply_display_name,
            pu.username AS reply_username,
-           parent.body AS reply_to_body,
+           parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
            cm.pinned_at, cm.pinned_by, cm.edited_at,
            COALESCE(mem.nickname, '')::text AS sender_nickname,
            COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
@@ -1732,6 +1742,7 @@ type ListChatRoomMessagesRow struct {
 	ReplyDisplayName    sql.NullString
 	ReplyUsername       sql.NullString
 	ReplyToBody         sql.NullString
+	ReplyToCreatedAt    sql.NullTime
 	PinnedAt            sql.NullTime
 	PinnedBy            *uuid.UUID
 	EditedAt            sql.NullTime
@@ -1766,6 +1777,130 @@ func (q *Queries) ListChatRoomMessages(ctx context.Context, arg ListChatRoomMess
 			&i.ReplyDisplayName,
 			&i.ReplyUsername,
 			&i.ReplyToBody,
+			&i.ReplyToCreatedAt,
+			&i.PinnedAt,
+			&i.PinnedBy,
+			&i.EditedAt,
+			&i.SenderNickname,
+			&i.SenderMemberAvatar,
+			&i.ClientNonce,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChatRoomMessagesAfter = `-- name: ListChatRoomMessagesAfter :many
+SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url,
+       COALESCE(ur.role, '')::text AS sender_role,
+       cm.body, cm.is_system, cm.created_at, cm.reply_to_id,
+       parent.sender_id AS reply_to_sender_id,
+       pmem.nickname AS reply_member_nickname,
+       pu.display_name AS reply_display_name,
+       pu.username AS reply_username,
+       parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
+       cm.pinned_at, cm.pinned_by, cm.edited_at,
+       COALESCE(mem.nickname, '')::text AS sender_nickname,
+       COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
+       cm.client_nonce
+FROM chat_messages cm
+JOIN users u ON cm.sender_id = u.id
+LEFT JOIN user_roles ur ON ur.user_id = u.id
+LEFT JOIN chat_messages parent ON cm.reply_to_id = parent.id
+LEFT JOIN users pu ON parent.sender_id = pu.id
+LEFT JOIN chat_room_members pmem ON pmem.room_id = cm.room_id AND pmem.user_id = parent.sender_id
+LEFT JOIN chat_room_members mem ON mem.room_id = cm.room_id AND mem.user_id = cm.sender_id
+WHERE cm.room_id = $1
+  AND cm.created_at >= $2::timestamptz
+  AND (
+    cm.created_at > $2::timestamptz
+    OR ($3::text != '' AND cm.id::text > $3::text)
+)
+  AND cm.created_at >= COALESCE(
+      (SELECT m.joined_at
+         FROM chat_room_members m
+         JOIN chat_rooms cr ON cr.id = m.room_id AND cr.type = 'dm'
+        WHERE m.room_id = $1 AND m.user_id = $4),
+      cm.created_at)
+ORDER BY cm.created_at ASC, cm.id ASC
+LIMIT $5
+`
+
+type ListChatRoomMessagesAfterParams struct {
+	RoomID    uuid.UUID
+	AfterTime time.Time
+	AfterID   string
+	ViewerID  uuid.UUID
+	RowLimit  int32
+}
+
+type ListChatRoomMessagesAfterRow struct {
+	ID                  uuid.UUID
+	RoomID              uuid.UUID
+	SenderID            uuid.UUID
+	Username            string
+	DisplayName         string
+	AvatarUrl           string
+	SenderRole          string
+	Body                string
+	IsSystem            bool
+	CreatedAt           time.Time
+	ReplyToID           *uuid.UUID
+	ReplyToSenderID     *uuid.UUID
+	ReplyMemberNickname sql.NullString
+	ReplyDisplayName    sql.NullString
+	ReplyUsername       sql.NullString
+	ReplyToBody         sql.NullString
+	ReplyToCreatedAt    sql.NullTime
+	PinnedAt            sql.NullTime
+	PinnedBy            *uuid.UUID
+	EditedAt            sql.NullTime
+	SenderNickname      string
+	SenderMemberAvatar  string
+	ClientNonce         sql.NullString
+}
+
+func (q *Queries) ListChatRoomMessagesAfter(ctx context.Context, arg ListChatRoomMessagesAfterParams) ([]ListChatRoomMessagesAfterRow, error) {
+	rows, err := q.db.QueryContext(ctx, listChatRoomMessagesAfter,
+		arg.RoomID,
+		arg.AfterTime,
+		arg.AfterID,
+		arg.ViewerID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListChatRoomMessagesAfterRow{}
+	for rows.Next() {
+		var i ListChatRoomMessagesAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.SenderID,
+			&i.Username,
+			&i.DisplayName,
+			&i.AvatarUrl,
+			&i.SenderRole,
+			&i.Body,
+			&i.IsSystem,
+			&i.CreatedAt,
+			&i.ReplyToID,
+			&i.ReplyToSenderID,
+			&i.ReplyMemberNickname,
+			&i.ReplyDisplayName,
+			&i.ReplyUsername,
+			&i.ReplyToBody,
+			&i.ReplyToCreatedAt,
 			&i.PinnedAt,
 			&i.PinnedBy,
 			&i.EditedAt,
@@ -1789,7 +1924,7 @@ func (q *Queries) ListChatRoomMessages(ctx context.Context, arg ListChatRoomMess
 const listChatRoomMessagesBefore = `-- name: ListChatRoomMessagesBefore :many
 SELECT sub.id, sub.room_id, sub.sender_id, sub.username, sub.display_name, sub.avatar_url,
        sub.sender_role, sub.body, sub.is_system, sub.created_at, sub.reply_to_id,
-       sub.reply_to_sender_id, sub.reply_member_nickname, sub.reply_display_name, sub.reply_username, sub.reply_to_body,
+       sub.reply_to_sender_id, sub.reply_member_nickname, sub.reply_display_name, sub.reply_username, sub.reply_to_body, sub.reply_to_created_at,
        sub.pinned_at, sub.pinned_by, sub.edited_at, sub.sender_nickname, sub.sender_member_avatar, sub.client_nonce
 FROM (
     SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url,
@@ -1799,7 +1934,7 @@ FROM (
            pmem.nickname AS reply_member_nickname,
            pu.display_name AS reply_display_name,
            pu.username AS reply_username,
-           parent.body AS reply_to_body,
+           parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
            cm.pinned_at, cm.pinned_by, cm.edited_at,
            COALESCE(mem.nickname, '')::text AS sender_nickname,
            COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
@@ -1852,6 +1987,7 @@ type ListChatRoomMessagesBeforeRow struct {
 	ReplyDisplayName    sql.NullString
 	ReplyUsername       sql.NullString
 	ReplyToBody         sql.NullString
+	ReplyToCreatedAt    sql.NullTime
 	PinnedAt            sql.NullTime
 	PinnedBy            *uuid.UUID
 	EditedAt            sql.NullTime
@@ -1892,6 +2028,7 @@ func (q *Queries) ListChatRoomMessagesBefore(ctx context.Context, arg ListChatRo
 			&i.ReplyDisplayName,
 			&i.ReplyUsername,
 			&i.ReplyToBody,
+			&i.ReplyToCreatedAt,
 			&i.PinnedAt,
 			&i.PinnedBy,
 			&i.EditedAt,
@@ -2025,7 +2162,7 @@ SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url
        pmem.nickname AS reply_member_nickname,
        pu.display_name AS reply_display_name,
        pu.username AS reply_username,
-       parent.body AS reply_to_body,
+       parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
        cm.pinned_at, cm.pinned_by, cm.edited_at,
        COALESCE(mem.nickname, '')::text AS sender_nickname,
        COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
@@ -2069,6 +2206,7 @@ type ListPinnedChatMessagesRow struct {
 	ReplyDisplayName    sql.NullString
 	ReplyUsername       sql.NullString
 	ReplyToBody         sql.NullString
+	ReplyToCreatedAt    sql.NullTime
 	PinnedAt            sql.NullTime
 	PinnedBy            *uuid.UUID
 	EditedAt            sql.NullTime
@@ -2103,6 +2241,7 @@ func (q *Queries) ListPinnedChatMessages(ctx context.Context, arg ListPinnedChat
 			&i.ReplyDisplayName,
 			&i.ReplyUsername,
 			&i.ReplyToBody,
+			&i.ReplyToCreatedAt,
 			&i.PinnedAt,
 			&i.PinnedBy,
 			&i.EditedAt,

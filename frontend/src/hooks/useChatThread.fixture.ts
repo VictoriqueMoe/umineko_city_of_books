@@ -33,6 +33,8 @@ export function makeChatThread(overrides: Partial<ChatThread> = {}): ChatThread 
             discardSend: () => {},
             hasMore: false,
             loadingMore: false,
+            gaps: [],
+            loadGap: () => Promise.resolve(),
             containerRef: () => {},
             contentRef: () => {},
             endRef: { current: null },
@@ -55,6 +57,8 @@ export function makeChatThread(overrides: Partial<ChatThread> = {}): ChatThread 
             history: {
                 hasMore: false,
                 loadingMore: false,
+                gaps: [],
+                loadGap: () => Promise.resolve(),
                 setMessages: () => {},
                 addMessage: () => {},
                 seedMessages: () => {},

@@ -253,7 +253,7 @@ export function PostCard({ post, onDelete, onEdit, extraActions }: PostCardProps
                         {!gifURL && <LinkPreviews body={displayBody} authorCreatedAt={post.author?.created_at} />}
                         {post.shared_content && <SharedContentCard content={post.shared_content} />}
                     </div>
-                    {post.poll && <PollDisplay poll={post.poll} postId={post.id} onVoted={onEdit} />}
+                    {post.poll && <PollDisplay poll={post.poll} postId={post.id} isOwner={isOwner} onVoted={onEdit} />}
                 </>
             )}
 

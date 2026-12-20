@@ -17,6 +17,7 @@ var (
 	ErrInvalidDuration  = errors.New("invalid poll duration")
 	ErrPollExpired      = errors.New("this poll has expired")
 	ErrAlreadyVoted     = errors.New("you have already voted on this poll")
+	ErrOwnPoll          = errors.New("you cannot vote on your own poll")
 	ErrInvalidOption    = errors.New("invalid poll option")
 	ErrInvalidShareType = errors.New("invalid shared content type")
 )

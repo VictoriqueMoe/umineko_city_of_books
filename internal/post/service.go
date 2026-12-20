@@ -265,7 +265,7 @@ func (s *service) GetPost(ctx context.Context, id uuid.UUID, viewerID uuid.UUID,
 		return nil, fmt.Errorf("post poll: %w", err)
 	}
 	if pollRow != nil {
-		postResp.Poll = pollRow.ToResponse(pollOptions, votedOption)
+		postResp.Poll = pollRow.ToResponse(pollOptions, votedOption, row.UserID == viewerID)
 	}
 
 	if row.SharedContentID != nil && row.SharedContentType != nil {
@@ -480,7 +480,7 @@ func (s *service) buildPostList(ctx context.Context, rows []model.PostRow, total
 	for i, r := range rows {
 		posts[i] = r.ToResponse(mediaMap[r.ID])
 		if p, ok := pollMap[r.ID]; ok {
-			posts[i].Poll = p.ToResponse(pollOptionMap[r.ID], pollVoteMap[r.ID])
+			posts[i].Poll = p.ToResponse(pollOptionMap[r.ID], pollVoteMap[r.ID], r.UserID == viewerID)
 		}
 		if r.SharedContentID != nil && r.SharedContentType != nil {
 			key := *r.SharedContentType + ":" + *r.SharedContentID
@@ -682,6 +682,9 @@ func (s *service) VotePoll(ctx context.Context, postID uuid.UUID, userID uuid.UU
 	if err != nil {
 		return nil, err
 	}
+	if authorID == userID {
+		return nil, ErrOwnPoll
+	}
 
 	blocked, err := s.blockSvc.IsBlockedEither(ctx, userID, authorID)
 	if err != nil {
@@ -724,7 +727,7 @@ func (s *service) VotePoll(ctx context.Context, postID uuid.UUID, userID uuid.UU
 	if err != nil {
 		return nil, err
 	}
-	return pollRow.ToResponse(options, votedOption), nil
+	return pollRow.ToResponse(options, votedOption, false), nil
 }
 
 func newPollSpec(poll *dto.CreatePollInput) *spec.NewPoll {

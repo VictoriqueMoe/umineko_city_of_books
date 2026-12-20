@@ -14,14 +14,20 @@ import {
     emptyMessageList,
     MAX_MESSAGE_ID,
     messageListReducer,
+    NO_GAPS,
+    type MessageGap,
+    type MessageGapEdge,
     type MessageListAction,
     type MessageListState,
 } from "../domain/chat/messageStore";
-import { fetchRoomMessages, fetchRoomMessagesBefore } from "./queries/chat";
+import { fetchRoomMessages, fetchRoomMessagesAfter, fetchRoomMessagesBefore } from "./queries/chat";
 
 const PAGE_SIZE = 50;
 const AT_BOTTOM_THRESHOLD = 80;
 const HOLD_HEADROOM = 150;
+const UNKNOWN_SCROLL_TOP = Number.POSITIVE_INFINITY;
+const HOLD_TARGET = "[data-holds-scroll]";
+const OPEN_MENU = "[data-menu-open]";
 
 export interface ScrollToBottomOptions {
     force?: boolean;
@@ -36,8 +42,10 @@ export function useMessageHistory(roomId: string | undefined, maxMessages?: numb
     const endRef = useRef<HTMLDivElement>(null);
     const observerRef = useRef<ResizeObserver | null>(null);
     const suppressScrollToBottom = useRef(false);
-    const pointerHold = useRef(false);
+    const menuObserverRef = useRef<MutationObserver | null>(null);
+    const pointerHold = useRef<Element | null>(null);
     const isAtBottomRef = useRef(true);
+    const lastScrollTopRef = useRef(UNKNOWN_SCROLL_TOP);
     const currentRoomIdRef = useRef<string | undefined>(roomId);
     const stateRef = useRef<MessageListState>(state);
     useEffect(() => {
@@ -45,6 +53,7 @@ export function useMessageHistory(roomId: string | undefined, maxMessages?: numb
     }, [roomId]);
     const messages = useMemo<ChatMessage[]>(() => (state.roomId === roomId ? state.messages : []), [state, roomId]);
     const hasMore = state.roomId === roomId ? state.hasMore : false;
+    const gaps = state.roomId === roomId ? state.gaps : NO_GAPS;
 
     const dispatch = useCallback((action: MessageListAction) => {
         const next = messageListReducer(stateRef.current, action);
@@ -52,17 +61,26 @@ export function useMessageHistory(roomId: string | undefined, maxMessages?: numb
         setState(next);
     }, []);
 
+    const isHeld = useCallback(() => {
+        const container = containerElRef.current;
+        if (!container) {
+            return false;
+        }
+
+        return container.contains(pointerHold.current) || container.querySelector(OPEN_MENU) !== null;
+    }, []);
+
     const trimLimit = useCallback(() => {
         if (!isAtBottomRef.current || suppressScrollToBottom.current) {
             return undefined;
         }
 
-        if (pointerHold.current && maxMessages !== undefined) {
+        if (isHeld() && maxMessages !== undefined) {
             return maxMessages + HOLD_HEADROOM;
         }
 
         return maxMessages;
-    }, [maxMessages]);
+    }, [maxMessages, isHeld]);
 
     const heldMessages = useCallback((forRoomId: string | undefined) => {
         return stateRef.current.roomId === forRoomId ? stateRef.current.messages : [];
@@ -76,60 +94,79 @@ export function useMessageHistory(roomId: string | undefined, maxMessages?: numb
         return container.scrollHeight - container.scrollTop - container.clientHeight < AT_BOTTOM_THRESHOLD;
     }, []);
 
-    const scrollToBottom = useCallback((opts?: ScrollToBottomOptions) => {
-        if (suppressScrollToBottom.current) {
-            return;
-        }
-        if (!opts?.force && (pointerHold.current || !isAtBottomRef.current)) {
-            return;
-        }
-        pointerHold.current = false;
-        isAtBottomRef.current = true;
-        requestAnimationFrame(() => {
+    const scrollToBottom = useCallback(
+        (opts?: ScrollToBottomOptions) => {
+            if (suppressScrollToBottom.current) {
+                return;
+            }
+            if (!opts?.force && (isHeld() || !isAtBottomRef.current)) {
+                return;
+            }
+            pointerHold.current = null;
+            isAtBottomRef.current = true;
+            requestAnimationFrame(() => {
+                const container = containerElRef.current;
+                if (container) {
+                    container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+                }
+            });
+        },
+        [isHeld],
+    );
+
+    const scrollToBottomInstant = useCallback(
+        (opts?: ScrollToBottomOptions) => {
+            if (suppressScrollToBottom.current) {
+                return;
+            }
+            if (!opts?.force && (isHeld() || !isAtBottomRef.current)) {
+                return;
+            }
+            pointerHold.current = null;
+            isAtBottomRef.current = true;
             const container = containerElRef.current;
             if (container) {
-                container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+                container.scrollTop = container.scrollHeight;
+                lastScrollTopRef.current = container.scrollTop;
             }
-        });
-    }, []);
-
-    const scrollToBottomInstant = useCallback((opts?: ScrollToBottomOptions) => {
-        if (suppressScrollToBottom.current) {
-            return;
-        }
-        if (!opts?.force && (pointerHold.current || !isAtBottomRef.current)) {
-            return;
-        }
-        pointerHold.current = false;
-        isAtBottomRef.current = true;
-        const container = containerElRef.current;
-        if (container) {
-            container.scrollTop = container.scrollHeight;
-        }
-    }, []);
+        },
+        [isHeld],
+    );
 
     const snapToBottomIfPinned = useCallback(() => {
         const container = containerElRef.current;
-        if (!container || suppressScrollToBottom.current || pointerHold.current || !isAtBottomRef.current) {
+        if (!container || suppressScrollToBottom.current || isHeld() || !isAtBottomRef.current) {
             return;
         }
         container.scrollTop = container.scrollHeight;
-    }, []);
-
-    const holdAutoScroll = useCallback((event: PointerEvent) => {
-        if (event.pointerType === "mouse") {
-            pointerHold.current = true;
-        }
-    }, []);
+        lastScrollTopRef.current = container.scrollTop;
+    }, [isHeld]);
 
     const releaseAutoScroll = useCallback(() => {
         if (!pointerHold.current) {
             return;
         }
 
-        pointerHold.current = false;
+        pointerHold.current = null;
         snapToBottomIfPinned();
     }, [snapToBottomIfPinned]);
+
+    const trackPointer = useCallback(
+        (event: PointerEvent) => {
+            if (event.pointerType !== "mouse") {
+                return;
+            }
+
+            const held = event.target instanceof Element ? event.target.closest(HOLD_TARGET) : null;
+            if (!held) {
+                releaseAutoScroll();
+                return;
+            }
+
+            pointerHold.current = held;
+        },
+        [releaseAutoScroll],
+    );
 
     const ensureObserver = useCallback(() => {
         if (observerRef.current || typeof ResizeObserver === "undefined") {
@@ -149,24 +186,27 @@ export function useMessageHistory(roomId: string | undefined, maxMessages?: numb
                 if (observer) {
                     observer.unobserve(previous);
                 }
-                previous.removeEventListener("pointerenter", holdAutoScroll);
-                previous.removeEventListener("pointermove", holdAutoScroll);
+                previous.removeEventListener("pointermove", trackPointer);
                 previous.removeEventListener("pointerleave", releaseAutoScroll);
+                menuObserverRef.current?.disconnect();
             }
 
             containerElRef.current = node;
-            pointerHold.current = false;
+            pointerHold.current = null;
+            lastScrollTopRef.current = UNKNOWN_SCROLL_TOP;
 
             if (node) {
                 if (observer) {
                     observer.observe(node);
                 }
-                node.addEventListener("pointerenter", holdAutoScroll, { passive: true });
-                node.addEventListener("pointermove", holdAutoScroll, { passive: true });
+                node.addEventListener("pointermove", trackPointer, { passive: true });
                 node.addEventListener("pointerleave", releaseAutoScroll, { passive: true });
+
+                menuObserverRef.current = new MutationObserver(snapToBottomIfPinned);
+                menuObserverRef.current.observe(node, { subtree: true, attributeFilter: ["data-menu-open"] });
             }
         },
-        [ensureObserver, holdAutoScroll, releaseAutoScroll],
+        [ensureObserver, trackPointer, releaseAutoScroll, snapToBottomIfPinned],
     );
 
     const contentRef = useCallback(
@@ -199,7 +239,7 @@ export function useMessageHistory(roomId: string | undefined, maxMessages?: numb
     useEffect(() => {
         loadingMoreRef.current = false;
         suppressScrollToBottom.current = false;
-        pointerHold.current = false;
+        pointerHold.current = null;
         isAtBottomRef.current = true;
         if (!roomId) {
             return;
@@ -308,7 +348,15 @@ export function useMessageHistory(roomId: string | undefined, maxMessages?: numb
         if (!container) {
             return;
         }
-        isAtBottomRef.current = computeIsAtBottom();
+
+        const scrolledUp = container.scrollTop < lastScrollTopRef.current;
+        lastScrollTopRef.current = container.scrollTop;
+        if (computeIsAtBottom()) {
+            isAtBottomRef.current = true;
+        } else if (scrolledUp) {
+            isAtBottomRef.current = false;
+        }
+
         if (loadingMore || !hasMore) {
             return;
         }
@@ -367,12 +415,44 @@ export function useMessageHistory(roomId: string | undefined, maxMessages?: numb
                 }
                 return false;
             } finally {
+                lastScrollTopRef.current = UNKNOWN_SCROLL_TOP;
                 setTimeout(() => {
                     suppressScrollToBottom.current = false;
                 }, 200);
             }
         },
         [roomId, dispatch, trimLimit, heldMessages, setHasMore],
+    );
+
+    const loadGap = useCallback(
+        async (gap: MessageGap, rowTop: number) => {
+            if (!roomId) {
+                return;
+            }
+
+            const container = containerElRef.current;
+            const view = container?.getBoundingClientRect();
+            const edge: MessageGapEdge = view && rowTop < view.top + view.height / 2 ? "before" : "after";
+
+            const res =
+                edge === "before"
+                    ? await fetchRoomMessagesBefore(roomId, beforeCursor(gap.before), PAGE_SIZE)
+                    : await fetchRoomMessagesAfter(roomId, beforeCursor(gap.after), PAGE_SIZE);
+            if (currentRoomIdRef.current !== roomId) {
+                return;
+            }
+
+            const heightBefore = container?.scrollHeight ?? 0;
+            const topBefore = container?.scrollTop ?? 0;
+            dispatch({ type: "gapFilled", roomId, gap, edge, messages: res.messages, limit: trimLimit() });
+
+            if (container && edge === "before") {
+                requestAnimationFrame(() => {
+                    container.scrollTop = topBefore + container.scrollHeight - heightBefore;
+                });
+            }
+        },
+        [roomId, dispatch, trimLimit],
     );
 
     const addMessage = useCallback(
@@ -414,6 +494,8 @@ export function useMessageHistory(roomId: string | undefined, maxMessages?: numb
         seedMessages,
         hasMore,
         loadingMore,
+        gaps,
+        loadGap,
         containerRef,
         contentRef,
         endRef,

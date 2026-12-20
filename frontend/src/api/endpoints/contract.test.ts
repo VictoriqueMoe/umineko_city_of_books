@@ -202,6 +202,12 @@ describe("query string building", () => {
             request: ["/chat/rooms/r-1/messages?before=2026-01-01T00%3A00%3A00Z&limit=50"],
         },
         {
+            name: "getRoomMessagesAfter encodes the cursor and defaults to fifty messages",
+            call: () => api.getRoomMessagesAfter("r-1", "2026-01-01T00:00:00Z"),
+            transport: fetchMock,
+            request: ["/chat/rooms/r-1/messages?after=2026-01-01T00%3A00%3A00Z&limit=50"],
+        },
+        {
             name: "getVanityRoleUsers builds its own query string rather than using buildQueryString, and always sends a limit",
             call: () => api.getVanityRoleUsers("role-1", {}),
             transport: fetchMock,

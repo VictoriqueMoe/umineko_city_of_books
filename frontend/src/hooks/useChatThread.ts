@@ -75,6 +75,8 @@ export interface ChatThreadSession {
     discardSend: ChatSessionSends["discard"];
     hasMore: boolean;
     loadingMore: boolean;
+    gaps: ChatSessionHistory["gaps"];
+    loadGap: ChatSessionHistory["loadGap"];
     containerRef: ChatSessionScroll["containerRef"];
     contentRef: ChatSessionScroll["contentRef"];
     endRef: ChatSessionScroll["endRef"];
@@ -348,6 +350,8 @@ export function useChatThread(options: ChatThreadOptions = {}): ChatThread {
             discardSend: session.sends.discard,
             hasMore: session.history.hasMore,
             loadingMore: session.history.loadingMore,
+            gaps: session.history.gaps,
+            loadGap: session.history.loadGap,
             containerRef: session.scroll.containerRef,
             contentRef: session.scroll.contentRef,
             endRef: session.scroll.endRef,
