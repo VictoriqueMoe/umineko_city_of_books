@@ -70,6 +70,7 @@ type (
 		GetMessagesForViewer(ctx context.Context, q spec.ChatMessagePage, tx ...*sql.Tx) ([]model.ChatMessageRow, int, error)
 		SearchMessagesForViewer(ctx context.Context, s spec.ChatMessageSearch, tx ...*sql.Tx) ([]model.SearchResult, int, error)
 		GetMessagesBefore(ctx context.Context, q spec.ChatMessageCursorPage, tx ...*sql.Tx) ([]model.ChatMessageRow, error)
+		GetMessagesAfter(ctx context.Context, q spec.ChatMessageNewerPage, tx ...*sql.Tx) ([]model.ChatMessageRow, error)
 		GetMessageByID(ctx context.Context, messageID uuid.UUID, tx ...*sql.Tx) (*model.ChatMessageRow, error)
 		DeleteMessages(ctx context.Context, roomID uuid.UUID, tx ...*sql.Tx) error
 		DeleteMessage(ctx context.Context, messageID uuid.UUID, tx ...*sql.Tx) error
@@ -262,6 +263,10 @@ func toChatMessageRow(row chatMessageJoinRow) model.ChatMessageRow {
 
 	if row.ReplyToBody.Valid {
 		msg.ReplyToBody = new(row.ReplyToBody.String)
+	}
+
+	if row.ReplyToCreatedAt.Valid {
+		msg.ReplyToCreatedAt = new(row.ReplyToCreatedAt.Time.UTC().Format(time.RFC3339Nano))
 	}
 
 	if row.PinnedAt.Valid {
@@ -965,10 +970,35 @@ func splitMessageCursor(before string) (time.Time, string, error) {
 
 	beforeTime, err := parseTimestampInput(beforeTS)
 	if err != nil {
-		return time.Time{}, "", fmt.Errorf("parse before: %w", err)
+		return time.Time{}, "", fmt.Errorf("parse cursor: %w", err)
 	}
 
 	return beforeTime, beforeID, nil
+}
+
+func (r *chatDAO) GetMessagesAfter(ctx context.Context, q spec.ChatMessageNewerPage, tx ...*sql.Tx) ([]model.ChatMessageRow, error) {
+	afterTime, afterID, err := splitMessageCursor(q.After)
+	if err != nil {
+		return nil, fmt.Errorf("get messages after: %w", err)
+	}
+
+	rows, err := genQueries(r.db, tx).ListChatRoomMessagesAfter(ctx, sqlcgen.ListChatRoomMessagesAfterParams{
+		RoomID:    q.RoomID,
+		AfterTime: afterTime,
+		AfterID:   afterID,
+		ViewerID:  q.ViewerID,
+		RowLimit:  int32(q.Limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("get messages after: %w", err)
+	}
+
+	var messages []model.ChatMessageRow
+	for _, row := range rows {
+		messages = append(messages, toChatMessageRow(chatMessageJoinRow(row)))
+	}
+
+	return messages, nil
 }
 
 func (r *chatDAO) GetMessagesBefore(ctx context.Context, q spec.ChatMessageCursorPage, tx ...*sql.Tx) ([]model.ChatMessageRow, error) {

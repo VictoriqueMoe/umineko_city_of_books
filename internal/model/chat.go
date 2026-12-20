@@ -84,6 +84,7 @@ type (
 		ReplyToSenderID    *uuid.UUID
 		ReplyToSenderName  *string
 		ReplyToBody        *string
+		ReplyToCreatedAt   *string
 		PinnedAt           *string
 		PinnedBy           *uuid.UUID
 		EditedAt           *string

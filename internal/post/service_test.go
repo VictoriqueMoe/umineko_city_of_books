@@ -1170,6 +1170,78 @@ func TestGetCornerCounts(t *testing.T) {
 	}
 }
 
+func TestPollResults_AreShownToTheCreatorWithoutAVote(t *testing.T) {
+	author := uuid.New()
+	options := []model.PollOptionRow{{ID: 1, Label: "a", VoteCount: 3}, {ID: 2, Label: "b", VoteCount: 1}}
+	hidden := []dto.PollOptionResponse{{ID: 1, Label: "a"}, {ID: 2, Label: "b"}}
+	shown := []dto.PollOptionResponse{{ID: 1, Label: "a", VoteCount: 3, Percent: 75}, {ID: 2, Label: "b", VoteCount: 1, Percent: 25}}
+
+	cases := []struct {
+		name        string
+		viewer      uuid.UUID
+		votedOption *int
+		want        []dto.PollOptionResponse
+	}{
+		{name: "the creator sees the results of their own running poll", viewer: author, want: shown},
+		{name: "someone else who has not voted does not", viewer: uuid.New(), want: hidden},
+		{name: "someone else who has voted does", viewer: uuid.New(), votedOption: new(1), want: shown},
+		{name: "a signed out visitor does not", viewer: uuid.Nil, want: hidden},
+	}
+
+	for _, tc := range cases {
+		t.Run("on the post page, "+tc.name, func(t *testing.T) {
+			// given
+			svc, m := newTestService(t)
+			id := uuid.New()
+			m.postRepo.EXPECT().GetByID(mock.Anything, spec.PostLookup{ID: id, ViewerID: tc.viewer}).Return(&model.PostRow{ID: id, UserID: author}, nil)
+			m.blockSvc.EXPECT().GetBlockedIDs(mock.Anything, tc.viewer).Return(nil, nil)
+			m.postRepo.EXPECT().GetMedia(mock.Anything, id).Return(nil, nil)
+			m.commentSvc.EXPECT().Thread(mock.Anything, mock.Anything, tc.viewer).Return(nil, nil)
+			m.postRepo.EXPECT().GetLikedBy(mock.Anything, mock.Anything).Return(nil, nil)
+			if tc.viewer != uuid.Nil {
+				m.blockSvc.EXPECT().IsBlockedEither(mock.Anything, tc.viewer, author).Return(false, nil)
+			}
+			m.postRepo.EXPECT().GetPollByPostID(mock.Anything, spec.PostPollQuery{PostID: id, ViewerID: tc.viewer}).Return(pollExpiringIn(time.Hour), options, tc.votedOption, nil)
+			m.postRepo.EXPECT().GetShareCount(mock.Anything, mock.Anything).Return(0, nil)
+
+			// when
+			got, err := svc.GetPost(context.Background(), id, tc.viewer, "")
+
+			// then
+			require.NoError(t, err)
+			require.NotNil(t, got.Poll)
+			assert.Equal(t, tc.want, got.Poll.Options)
+			assert.Equal(t, 4, got.Poll.TotalVotes)
+			assert.Equal(t, tc.votedOption, got.Poll.UserVotedOption)
+		})
+
+		t.Run("in a list of posts, "+tc.name, func(t *testing.T) {
+			// given
+			svc, m := newTestService(t)
+			id := uuid.New()
+			m.postRepo.EXPECT().ListByUser(mock.Anything, mock.Anything).Return([]model.PostRow{{ID: id, UserID: author}}, 1, nil)
+			m.postRepo.EXPECT().GetMediaBatch(mock.Anything, mock.Anything).Return(nil, nil)
+			m.postRepo.EXPECT().GetPollsByPostIDs(mock.Anything, spec.PostPollBatchQuery{PostIDs: []uuid.UUID{id}, ViewerID: tc.viewer}).Return(
+				map[uuid.UUID]*model.PollRow{id: pollExpiringIn(time.Hour)},
+				map[uuid.UUID][]model.PollOptionRow{id: options},
+				map[uuid.UUID]*int{id: tc.votedOption},
+				nil,
+			)
+			m.postRepo.EXPECT().GetSharedContentPreviews(mock.Anything, mock.Anything).Return(nil, nil)
+			m.postRepo.EXPECT().GetShareCountsBatch(mock.Anything, mock.Anything).Return(nil, nil)
+
+			// when
+			got, err := svc.ListUserPosts(context.Background(), author, tc.viewer, bounds.NewPage(10, 0))
+
+			// then
+			require.NoError(t, err)
+			require.Len(t, got.Posts, 1)
+			require.NotNil(t, got.Posts[0].Poll)
+			assert.Equal(t, tc.want, got.Posts[0].Poll.Options)
+		})
+	}
+}
+
 func TestVotePoll_Refused(t *testing.T) {
 	pollErr := errors.New("boom")
 	authorErr := errors.New("author lookup failed")
@@ -1181,6 +1253,7 @@ func TestVotePoll_Refused(t *testing.T) {
 		votedOption *int
 		pollErr     error
 		authorErr   error
+		ownPoll     bool
 		blocked     bool
 		blockErr    error
 		vote        int
@@ -1190,6 +1263,7 @@ func TestVotePoll_Refused(t *testing.T) {
 		{name: "a post without a poll is not found", vote: 1, wantErr: ErrNotFound},
 		{name: "an author lookup failure is surfaced", poll: pollExpiringIn(time.Hour), authorErr: authorErr, vote: 1, wantErr: authorErr},
 		{name: "a post that vanished before the vote is not found", poll: pollExpiringIn(time.Hour), authorErr: fmt.Errorf("get author: %w", daoerr.ErrNotFound), vote: 1, wantErr: ErrNotFound},
+		{name: "whoever created the poll cannot vote in it", poll: pollExpiringIn(time.Hour), ownPoll: true, vote: 1, wantErr: ErrOwnPoll},
 		{name: "a voter blocked either way cannot vote", poll: pollExpiringIn(time.Hour), blocked: true, vote: 1, wantErr: block.ErrUserBlocked},
 		{name: "a failed block lookup refuses the vote", poll: pollExpiringIn(time.Hour), blockErr: blockErr, vote: 1, wantErr: blockErr},
 		{name: "a second vote is refused", poll: pollExpiringIn(time.Hour), votedOption: new(1), vote: 1, wantErr: ErrAlreadyVoted},
@@ -1204,13 +1278,16 @@ func TestVotePoll_Refused(t *testing.T) {
 			postID := uuid.New()
 			userID := uuid.New()
 			authorID := uuid.New()
+			if tc.ownPoll {
+				authorID = userID
+			}
 			options := []model.PollOptionRow{{ID: 1}, {ID: 2}}
 
 			m.postRepo.EXPECT().GetPollByPostID(mock.Anything, spec.PostPollQuery{PostID: postID, ViewerID: userID}).Return(tc.poll, options, tc.votedOption, tc.pollErr).Once()
 			if tc.poll != nil {
 				m.postRepo.EXPECT().GetPostAuthorID(mock.Anything, postID).Return(authorID, tc.authorErr)
 			}
-			if tc.poll != nil && tc.authorErr == nil {
+			if tc.poll != nil && tc.authorErr == nil && !tc.ownPoll {
 				m.blockSvc.EXPECT().IsBlockedEither(mock.Anything, userID, authorID).Return(tc.blocked, tc.blockErr)
 			}
 

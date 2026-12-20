@@ -6,11 +6,13 @@ import { useMessageHistory } from "./useMessageHistory";
 
 const mocks = vi.hoisted(() => ({
     fetchRoomMessages: vi.fn(),
+    fetchRoomMessagesAfter: vi.fn(),
     fetchRoomMessagesBefore: vi.fn(),
 }));
 
 vi.mock("./queries/chat", () => ({
     fetchRoomMessages: mocks.fetchRoomMessages,
+    fetchRoomMessagesAfter: mocks.fetchRoomMessagesAfter,
     fetchRoomMessagesBefore: mocks.fetchRoomMessagesBefore,
 }));
 
@@ -33,7 +35,7 @@ function makeContainer(opts: { scrollHeight?: number; clientHeight?: number; scr
 }
 
 function pointerEvent(type: string, pointerType: string): Event {
-    const event = new Event(type);
+    const event = new Event(type, { bubbles: true });
     Object.defineProperty(event, "pointerType", { value: pointerType });
 
     return event;
@@ -578,6 +580,112 @@ describe("useMessageHistory loadUntilMessage", () => {
     });
 });
 
+describe("useMessageHistory loadGap", () => {
+    const old = makeChatMessage({ id: "m1", created_at: "2026-01-01T00:00:00Z" });
+    const recent = makeChatMessage({ id: "m9", created_at: "2026-01-09T00:00:00Z" });
+    const between = makeChatMessage({ id: "m5", created_at: "2026-01-05T00:00:00Z" });
+
+    async function renderWithGap() {
+        mocks.fetchRoomMessages.mockResolvedValue({ messages: [recent], total: 900 });
+        const rendered = renderHistory({ rid: "room-1" });
+        await waitFor(() => {
+            expect(rendered.result.current.messages).toHaveLength(1);
+        });
+
+        const container = makeContainer({ scrollTop: 300, scrollHeight: 1000, clientHeight: 400 });
+        vi.spyOn(container, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 600, 400));
+        act(() => {
+            rendered.result.current.containerRef(container);
+        });
+
+        mocks.fetchRoomMessagesBefore.mockResolvedValueOnce({ messages: [old] });
+        await act(async () => {
+            await rendered.result.current.loadUntilMessage("m1", "2026-01-01T00:00:00Z");
+        });
+        mocks.fetchRoomMessagesBefore.mockClear();
+        act(() => {
+            rendered.result.current.handleScroll();
+        });
+
+        return { ...rendered, container };
+    }
+
+    it("loads what follows the old message when the hole comes up from below", async () => {
+        // given
+        const { result } = await renderWithGap();
+        mocks.fetchRoomMessagesAfter.mockResolvedValue({ messages: [between] });
+
+        // when
+        await act(async () => {
+            await result.current.loadGap(result.current.gaps[0], 450);
+        });
+
+        // then
+        expect(mocks.fetchRoomMessagesAfter).toHaveBeenCalledExactlyOnceWith("room-1", "2026-01-01T00:00:00Z|m1", 50);
+        expect(mocks.fetchRoomMessagesBefore).not.toHaveBeenCalled();
+        expect(result.current.messages.map(m => m.id)).toEqual(["m1", "m5", "m9"]);
+        expect(result.current.gaps.map(gap => gap.after.id)).toEqual(["m5"]);
+    });
+
+    it("loads what precedes the recent messages when the hole comes down from above, keeping the view still", async () => {
+        // given
+        const { result, container } = await renderWithGap();
+        mocks.fetchRoomMessagesBefore.mockResolvedValue({ messages: [between] });
+        const heights = [1000, 1600];
+        Object.defineProperty(container, "scrollHeight", { get: () => heights.shift() });
+
+        // when
+        await act(async () => {
+            await result.current.loadGap(result.current.gaps[0], 150);
+        });
+
+        // then
+        expect(mocks.fetchRoomMessagesBefore).toHaveBeenCalledExactlyOnceWith("room-1", "2026-01-09T00:00:00Z|m9", 50);
+        expect(mocks.fetchRoomMessagesAfter).not.toHaveBeenCalled();
+        expect(result.current.gaps.map(gap => gap.before.id)).toEqual(["m5"]);
+        await waitFor(() => {
+            expect(container.scrollTop).toBe(900);
+        });
+    });
+
+    it("passes a failed load on to whoever asked and keeps the hole", async () => {
+        // given
+        const { result } = await renderWithGap();
+        mocks.fetchRoomMessagesAfter.mockRejectedValue(new Error("Failed to fetch"));
+
+        // when
+        const load = result.current.loadGap(result.current.gaps[0], 450);
+
+        // then
+        await expect(load).rejects.toThrow("Failed to fetch");
+        expect(result.current.gaps).toHaveLength(1);
+    });
+
+    it("drops a page that arrives after the viewer has moved to another room", async () => {
+        // given
+        const { result, rerender } = await renderWithGap();
+        let arrive: (page: { messages: ChatMessage[] }) => void = () => {};
+        mocks.fetchRoomMessagesAfter.mockReturnValue(
+            new Promise(resolve => {
+                arrive = resolve;
+            }),
+        );
+        const load = result.current.loadGap(result.current.gaps[0], 450);
+        mocks.fetchRoomMessages.mockResolvedValue({ messages: [], total: 0 });
+        rerender({ rid: "room-2" });
+
+        // when
+        await act(async () => {
+            arrive({ messages: [between] });
+            await load;
+        });
+
+        // then
+        expect(result.current.messages).toEqual([]);
+        expect(result.current.gaps).toEqual([]);
+    });
+});
+
 describe("useMessageHistory resync", () => {
     it("adds only the messages that arrived while the socket was down", async () => {
         // given
@@ -693,6 +801,106 @@ describe("useMessageHistory scrolling", () => {
         expect(container.scrollTo).not.toHaveBeenCalled();
     });
 
+    async function renderAtBottom() {
+        const rendered = renderHistory({ rid: "room-1" });
+        await waitFor(() => {
+            expect(mocks.fetchRoomMessages).toHaveBeenCalled();
+        });
+        const container = makeContainer({ scrollTop: 600, scrollHeight: 1000, clientHeight: 400 });
+        act(() => {
+            rendered.result.current.containerRef(container);
+            rendered.result.current.scrollToBottomInstant({ force: true });
+        });
+
+        return { ...rendered, container };
+    }
+
+    function grow(container: HTMLElement, scrollHeight: number) {
+        Object.defineProperty(container, "scrollHeight", { configurable: true, value: scrollHeight });
+    }
+
+    it("keeps following when a picture loads before the browser reports the last scroll", async () => {
+        // given
+        const { result, container } = await renderAtBottom();
+        grow(container, 1600);
+        act(() => {
+            result.current.handleScroll();
+        });
+
+        // when
+        act(() => {
+            result.current.scrollToBottomInstant();
+        });
+
+        // then
+        expect(container.scrollTop).toBe(1600);
+    });
+
+    it("stops following once the viewer scrolls up", async () => {
+        // given
+        const { result, container } = await renderAtBottom();
+        container.scrollTop = 200;
+        act(() => {
+            result.current.handleScroll();
+        });
+
+        // when
+        act(() => {
+            result.current.scrollToBottomInstant();
+        });
+
+        // then
+        expect(container.scrollTop).toBe(200);
+    });
+
+    it("follows again once the viewer scrolls back down to the end", async () => {
+        // given
+        const { result, container } = await renderAtBottom();
+        for (const scrollTop of [200, 600]) {
+            container.scrollTop = scrollTop;
+            act(() => {
+                result.current.handleScroll();
+            });
+        }
+        grow(container, 1600);
+
+        // when
+        act(() => {
+            result.current.scrollToBottomInstant();
+        });
+
+        // then
+        expect(container.scrollTop).toBe(1600);
+    });
+
+    it("stays at an old message it jumped to, even when that sits further down than the old end", async () => {
+        // given
+        const { result, container } = await renderAtBottom();
+        await act(async () => {
+            await new Promise(resolve => setTimeout(resolve, 60));
+        });
+        mocks.fetchRoomMessagesBefore.mockResolvedValue({ messages: [makeChatMessage({ id: "m1" })] });
+        await act(async () => {
+            await result.current.loadUntilMessage("m1", "2026-01-01T00:00:00Z");
+        });
+        grow(container, 5000);
+        container.scrollTop = 2900;
+
+        // when
+        act(() => {
+            result.current.handleScroll();
+        });
+        await act(async () => {
+            await new Promise(resolve => setTimeout(resolve, 250));
+        });
+        act(() => {
+            result.current.scrollToBottomInstant();
+        });
+
+        // then
+        expect(container.scrollTop).toBe(2900);
+    });
+
     it("jumps to the bottom instantly without animating", async () => {
         // given
         const { result } = renderHistory({ rid: "room-1" });
@@ -722,19 +930,26 @@ describe("useMessageHistory pointer hold", () => {
             expect(mocks.fetchRoomMessages).toHaveBeenCalled();
         });
         const container = makeContainer({ scrollTop: 0, scrollHeight: 1000, clientHeight: 400 });
+        const message = document.createElement("div");
+        const buttons = document.createElement("div");
+        const button = document.createElement("button");
+        buttons.dataset.holdsScroll = "";
+        buttons.append(button);
+        message.append(buttons);
+        container.append(message);
         act(() => {
             rendered.result.current.containerRef(container);
         });
 
-        return { ...rendered, container };
+        return { ...rendered, container, message, buttons, button };
     }
 
-    it("stops the list jumping out from under a resting mouse", async () => {
+    it("stops the list jumping out from under a mouse on a message's buttons", async () => {
         // given
-        const { result, container } = await renderWithContainer();
+        const { result, container, button } = await renderWithContainer();
 
         // when
-        container.dispatchEvent(pointerEvent("pointerenter", "mouse"));
+        button.dispatchEvent(pointerEvent("pointermove", "mouse"));
         act(() => {
             result.current.scrollToBottomInstant();
         });
@@ -743,10 +958,72 @@ describe("useMessageHistory pointer hold", () => {
         expect(container.scrollTop).toBe(0);
     });
 
+    it("keeps following the conversation while the mouse rests anywhere else on the list", async () => {
+        // given
+        const { result, container, message } = await renderWithContainer();
+
+        // when
+        message.dispatchEvent(pointerEvent("pointermove", "mouse"));
+        act(() => {
+            result.current.scrollToBottomInstant();
+        });
+
+        // then
+        expect(container.scrollTop).toBe(1000);
+    });
+
+    it("catches the list up when the mouse moves off the buttons without leaving the list", async () => {
+        // given
+        const { result, container, message, button } = await renderWithContainer();
+        button.dispatchEvent(pointerEvent("pointermove", "mouse"));
+        act(() => {
+            result.current.scrollToBottomInstant();
+        });
+
+        // when
+        message.dispatchEvent(pointerEvent("pointermove", "mouse"));
+
+        // then
+        expect(container.scrollTop).toBe(1000);
+    });
+
+    it("follows again when the button under the mouse disappears", async () => {
+        // given
+        const { result, container, buttons, button } = await renderWithContainer();
+        button.dispatchEvent(pointerEvent("pointermove", "mouse"));
+        buttons.remove();
+
+        // when
+        act(() => {
+            result.current.scrollToBottomInstant();
+        });
+
+        // then
+        expect(container.scrollTop).toBe(1000);
+    });
+
+    it("holds the list still while a message's menu is open and catches up when it closes", async () => {
+        // given
+        const { result, container, message } = await renderWithContainer();
+        message.dataset.menuOpen = "";
+        act(() => {
+            result.current.scrollToBottomInstant();
+        });
+        expect(container.scrollTop).toBe(0);
+
+        // when
+        delete message.dataset.menuOpen;
+
+        // then
+        await waitFor(() => {
+            expect(container.scrollTop).toBe(1000);
+        });
+    });
+
     it("catches the list up the moment the mouse leaves", async () => {
         // given
-        const { result, container } = await renderWithContainer();
-        container.dispatchEvent(pointerEvent("pointerenter", "mouse"));
+        const { result, container, button } = await renderWithContainer();
+        button.dispatchEvent(pointerEvent("pointermove", "mouse"));
         act(() => {
             result.current.scrollToBottomInstant();
         });
@@ -758,10 +1035,10 @@ describe("useMessageHistory pointer hold", () => {
         expect(container.scrollTop).toBe(1000);
     });
 
-    it("still obeys a forced scroll while the mouse rests over the list", async () => {
+    it("still obeys a forced scroll while the mouse rests on a message's buttons", async () => {
         // given
-        const { result, container } = await renderWithContainer();
-        container.dispatchEvent(pointerEvent("pointerenter", "mouse"));
+        const { result, container, button } = await renderWithContainer();
+        button.dispatchEvent(pointerEvent("pointermove", "mouse"));
 
         // when
         act(() => {
@@ -774,10 +1051,10 @@ describe("useMessageHistory pointer hold", () => {
 
     it("keeps following the conversation for a touch reader, who has no hover", async () => {
         // given
-        const { result, container } = await renderWithContainer();
+        const { result, container, button } = await renderWithContainer();
 
         // when
-        container.dispatchEvent(pointerEvent("pointerenter", "touch"));
+        button.dispatchEvent(pointerEvent("pointermove", "touch"));
         act(() => {
             result.current.scrollToBottomInstant();
         });
@@ -786,10 +1063,10 @@ describe("useMessageHistory pointer hold", () => {
         expect(container.scrollTop).toBe(1000);
     });
 
-    it("keeps the head of a capped list while the mouse rests over it", async () => {
+    it("keeps the head of a capped list while the mouse rests on a message's buttons", async () => {
         // given
-        const { result, container } = await renderWithContainer({ rid: "room-1", max: 2 });
-        container.dispatchEvent(pointerEvent("pointerenter", "mouse"));
+        const { result, button } = await renderWithContainer({ rid: "room-1", max: 2 });
+        button.dispatchEvent(pointerEvent("pointermove", "mouse"));
 
         // when
         act(() => {
@@ -804,10 +1081,10 @@ describe("useMessageHistory pointer hold", () => {
         expect(result.current.messages.map(m => m.id)).toEqual(["m1", "m2", "m3"]);
     });
 
-    it("holds the list still when a message arrives under a resting mouse", async () => {
+    it("holds the list still when a message arrives while the mouse is on a message's buttons", async () => {
         // given
-        const { result, container } = await renderWithContainer();
-        container.dispatchEvent(pointerEvent("pointerenter", "mouse"));
+        const { result, container, button } = await renderWithContainer();
+        button.dispatchEvent(pointerEvent("pointermove", "mouse"));
 
         // when
         act(() => {
@@ -820,8 +1097,8 @@ describe("useMessageHistory pointer hold", () => {
 
     it("catches up on the message that arrived once the mouse has left", async () => {
         // given
-        const { result, container } = await renderWithContainer();
-        container.dispatchEvent(pointerEvent("pointerenter", "mouse"));
+        const { result, container, button } = await renderWithContainer();
+        button.dispatchEvent(pointerEvent("pointermove", "mouse"));
         act(() => {
             result.current.addMessage(makeChatMessage({ id: "m1" }));
         });
@@ -833,26 +1110,37 @@ describe("useMessageHistory pointer hold", () => {
         expect(container.scrollTop).toBe(1000);
     });
 
-    it("arms the hold for a mouse that was already inside the list", async () => {
+    it("still catches up when the wheel was nudged down while the mouse rested there", async () => {
         // given
-        const { result, container } = await renderWithContainer();
-
-        // when
-        container.dispatchEvent(pointerEvent("pointermove", "mouse"));
+        const { result, container, button } = await renderWithContainer();
         act(() => {
-            result.current.scrollToBottomInstant();
+            result.current.scrollToBottomInstant({ force: true });
+        });
+        button.dispatchEvent(pointerEvent("pointermove", "mouse"));
+        Object.defineProperty(container, "scrollHeight", { configurable: true, value: 1600 });
+        container.scrollTop = 1020;
+        act(() => {
+            result.current.handleScroll();
         });
 
+        // when
+        container.dispatchEvent(pointerEvent("pointerleave", "mouse"));
+
         // then
-        expect(container.scrollTop).toBe(0);
+        expect(container.scrollTop).toBe(1600);
     });
 
-    it("leaves a moving touch following the conversation", async () => {
+    it("arms the hold again for a mouse that stays on the buttons after a forced scroll", async () => {
         // given
-        const { result, container } = await renderWithContainer();
+        const { result, container, button } = await renderWithContainer();
+        button.dispatchEvent(pointerEvent("pointermove", "mouse"));
+        act(() => {
+            result.current.scrollToBottomInstant({ force: true });
+        });
+        Object.defineProperty(container, "scrollHeight", { configurable: true, value: 1600 });
 
         // when
-        container.dispatchEvent(pointerEvent("pointermove", "touch"));
+        button.dispatchEvent(pointerEvent("pointermove", "mouse"));
         act(() => {
             result.current.scrollToBottomInstant();
         });
@@ -861,10 +1149,10 @@ describe("useMessageHistory pointer hold", () => {
         expect(container.scrollTop).toBe(1000);
     });
 
-    it("stops a parked mouse growing the list without end", async () => {
+    it("stops a mouse parked on the buttons growing the list without end", async () => {
         // given
-        const { result, container } = await renderWithContainer({ rid: "room-1", max: 2 });
-        container.dispatchEvent(pointerEvent("pointerenter", "mouse"));
+        const { result, button } = await renderWithContainer({ rid: "room-1", max: 2 });
+        button.dispatchEvent(pointerEvent("pointermove", "mouse"));
         const flood = Array.from({ length: 400 }, (_, i) => makeChatMessage({ id: `m${i}` }));
 
         // when
@@ -879,8 +1167,8 @@ describe("useMessageHistory pointer hold", () => {
 
     it("trims the capped list again once the mouse has left", async () => {
         // given
-        const { result, container } = await renderWithContainer({ rid: "room-1", max: 2 });
-        container.dispatchEvent(pointerEvent("pointerenter", "mouse"));
+        const { result, container, button } = await renderWithContainer({ rid: "room-1", max: 2 });
+        button.dispatchEvent(pointerEvent("pointermove", "mouse"));
         container.dispatchEvent(pointerEvent("pointerleave", "mouse"));
 
         // when

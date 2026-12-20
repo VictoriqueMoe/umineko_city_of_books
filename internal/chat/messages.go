@@ -143,6 +143,30 @@ func (m *messagesService) GetMessagesBefore(ctx context.Context, userID, roomID 
 	}, nil
 }
 
+func (m *messagesService) GetMessagesAfter(ctx context.Context, userID, roomID uuid.UUID, after string, limit int) (*dto.ChatMessageListResponse, error) {
+	if err := m.assertRoomMember(ctx, roomID, userID); err != nil {
+		return nil, err
+	}
+
+	limit = bounds.NewPage(limit, 0).Limit()
+
+	rows, err := m.chatRepo.GetMessagesAfter(ctx, spec.ChatMessageNewerPage{RoomID: roomID, ViewerID: userID, After: after, Limit: limit})
+	if err != nil {
+		return nil, fmt.Errorf("get messages after: %w", err)
+	}
+
+	messages, err := m.hydrateMessageRows(ctx, userID, rows)
+	if err != nil {
+		return nil, err
+	}
+
+	return &dto.ChatMessageListResponse{
+		Messages: messages,
+		Total:    -1,
+		Limit:    limit,
+	}, nil
+}
+
 func (m *messagesService) ListRoomAttachments(ctx context.Context, userID, roomID uuid.UUID, kind model.AttachmentKind, before string, limit int) (*dto.ChatMessageListResponse, error) {
 	if err := m.assertRoomMember(ctx, roomID, userID); err != nil {
 		return nil, err
@@ -244,6 +268,7 @@ func (m *messagesService) SendMessage(ctx context.Context, senderID, roomID uuid
 				SenderID:   parent.SenderID,
 				SenderName: resolveSenderName(parent.SenderNickname, parent.SenderDisplayName, parent.SenderUsername),
 				Body:       parent.Body,
+				CreatedAt:  parent.CreatedAt,
 			}
 		}
 	}

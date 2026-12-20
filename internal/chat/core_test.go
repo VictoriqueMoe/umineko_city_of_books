@@ -131,12 +131,14 @@ func TestMessageRowToResponse_ReplyPreview(t *testing.T) {
 				ReplyToSenderID:   &replySenderID,
 				ReplyToSenderName: new("Sender"),
 				ReplyToBody:       new("||" + strings.Repeat("x", 200) + "||"),
+				ReplyToCreatedAt:  new("2026-01-01T00:00:00.123456Z"),
 			},
 			wantReply: &dto.ChatMessageReplyPreview{
 				ID:         replyID,
 				SenderID:   replySenderID,
 				SenderName: "Sender",
 				Body:       "||" + strings.Repeat("x", 200) + "||",
+				CreatedAt:  "2026-01-01T00:00:00.123456Z",
 			},
 		},
 	}

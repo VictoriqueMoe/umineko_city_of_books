@@ -37,9 +37,12 @@ function makePoll(overrides: Partial<Poll> = {}): Poll {
     };
 }
 
-function setup(poll: Poll, options: { signedIn?: boolean; onVoted?: () => void } = {}) {
+function setup(poll: Poll, options: { signedIn?: boolean; isOwner?: boolean; onVoted?: () => void } = {}) {
     const user = options.signedIn === false ? null : makeUser();
-    return renderWithProviders(<PollDisplay poll={poll} postId="post-1" onVoted={options.onVoted} />, { user });
+    return renderWithProviders(
+        <PollDisplay poll={poll} postId="post-1" isOwner={options.isOwner} onVoted={options.onVoted} />,
+        { user },
+    );
 }
 
 describe("PollDisplay", () => {
@@ -147,6 +150,28 @@ describe("PollDisplay", () => {
         expect(screen.getByText("33%")).toBeInTheDocument();
         expect(screen.getByText("67%")).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Submit Vote" })).not.toBeInTheDocument();
+    });
+
+    it("shows the poll's creator the running results and gives them no way to vote", async () => {
+        // given
+        const user = userEvent.setup();
+        const poll = makePoll({
+            options: [
+                makeOption({ id: 0, label: "Beatrice", vote_count: 3, percent: 75 }),
+                makeOption({ id: 1, label: "Battler", vote_count: 1, percent: 25 }),
+            ],
+            total_votes: 4,
+        });
+
+        // when
+        setup(poll, { isOwner: true });
+        await user.click(screen.getByText("Beatrice"));
+
+        // then
+        expect(screen.getByText("75%")).toBeInTheDocument();
+        expect(screen.getByText("25%")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Submit Vote" })).not.toBeInTheDocument();
+        expect(votePoll).not.toHaveBeenCalled();
     });
 
     it("offers no way to change a vote that has already been cast", async () => {

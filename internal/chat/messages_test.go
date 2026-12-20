@@ -207,6 +207,62 @@ func TestGetMessagesBefore_Errors(t *testing.T) {
 	}
 }
 
+func TestGetMessagesAfter_Errors(t *testing.T) {
+	boom := errors.New("boom")
+	cases := append(messagesMembershipGuardCases(boom), messagesGuardCase{
+		name: "a failed page load is returned",
+		setup: func(m *testMocks, ref spec.ChatMemberRef) {
+			m.chatRepo.EXPECT().IsMember(mock.Anything, ref).Return(true, nil)
+			m.chatRepo.EXPECT().GetMessagesAfter(mock.Anything, spec.ChatMessageNewerPage{RoomID: ref.RoomID, ViewerID: ref.UserID, After: "x", Limit: 50}).Return(nil, boom)
+		},
+		wantErr: boom,
+	})
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// given
+			svc, m := newTestService(t)
+			ref := spec.ChatMemberRef{RoomID: uuid.New(), UserID: uuid.New()}
+			tc.setup(m, ref)
+
+			// when
+			_, err := svc.GetMessagesAfter(context.Background(), ref.UserID, ref.RoomID, "x", 50)
+
+			// then
+			require.ErrorIs(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestGetMessagesAfter_BoundsTheLimit(t *testing.T) {
+	cases := []struct {
+		name      string
+		limit     int
+		wantLimit int
+	}{
+		{name: "a zero limit falls back to the default", limit: 0, wantLimit: bounds.DefaultLimit},
+		{name: "an oversized limit is clamped to the maximum", limit: 500, wantLimit: bounds.MaxLimit},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// given
+			svc, m := newTestService(t)
+			ref := spec.ChatMemberRef{RoomID: uuid.New(), UserID: uuid.New()}
+			m.chatRepo.EXPECT().IsMember(mock.Anything, ref).Return(true, nil)
+			m.chatRepo.EXPECT().GetMessagesAfter(mock.Anything, spec.ChatMessageNewerPage{RoomID: ref.RoomID, ViewerID: ref.UserID, After: "x", Limit: tc.wantLimit}).Return(nil, nil)
+			messagesExpectHydration(m, ref.UserID, []uuid.UUID{})
+
+			// when
+			got, err := svc.GetMessagesAfter(context.Background(), ref.UserID, ref.RoomID, "x", tc.limit)
+
+			// then
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantLimit, got.Limit)
+		})
+	}
+}
+
 func TestGetMessagesBefore_BoundsTheLimit(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -587,7 +643,7 @@ func TestSendMessage_GroupWithMentionAndReply(t *testing.T) {
 	messagesExpectRoom(m, spec.ChatMemberRef{RoomID: roomID, UserID: senderID}, []uuid.UUID{senderID, mentionedID, replyAuthorID},
 		&model.ChatRoomSendContext{Type: dto.RoomTypeGroup, Name: "G", CreatedBy: senderID})
 	m.blockSvc.EXPECT().IsBlockedEither(mock.Anything, senderID, mentionedID).Return(false, nil)
-	m.chatRepo.EXPECT().GetMessageByID(mock.Anything, replyMsgID).Return(&model.ChatMessageRow{ID: replyMsgID, RoomID: roomID, SenderID: replyAuthorID, SenderDisplayName: "Parent", Body: "original"}, nil)
+	m.chatRepo.EXPECT().GetMessageByID(mock.Anything, replyMsgID).Return(&model.ChatMessageRow{ID: replyMsgID, RoomID: roomID, SenderID: replyAuthorID, SenderDisplayName: "Parent", Body: "original", CreatedAt: "2026-01-01T00:00:00.123456Z"}, nil)
 	m.userRepo.EXPECT().GetByUsernames(mock.Anything, []string{"bob"}).Return([]model.User{{ID: mentionedID, Username: "bob"}}, nil)
 	messagesExpectInsert(m, spec.NewChatMessage{RoomID: roomID, SenderID: senderID, Body: body, ReplyToID: &replyMsgID}, nil)
 	m.chatRepo.EXPECT().ListMutedMemberIDs(mock.Anything, spec.ChatRoomMemberSet{RoomID: roomID, UserIDs: []uuid.UUID{mentionedID, replyAuthorID}}).Return([]uuid.UUID{}, nil).Once()
@@ -600,6 +656,7 @@ func TestSendMessage_GroupWithMentionAndReply(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, got.ReplyTo)
 	assert.Equal(t, replyMsgID, got.ReplyTo.ID)
+	assert.Equal(t, "2026-01-01T00:00:00.123456Z", got.ReplyTo.CreatedAt)
 	m.notifSvc.AssertNumberOfCalls(t, "NotifyMany", 1)
 	m.notifSvc.AssertCalled(t, "NotifyMany", mock.Anything, mock.MatchedBy(func(params []dto.NotifyParams) bool {
 		return len(params) == 2 &&

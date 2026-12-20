@@ -661,6 +661,7 @@ func TestVotePoll(t *testing.T) {
 		{"ok", nil, http.StatusOK, `"id":"p1"`},
 		{"not found", postsvc.ErrNotFound, http.StatusNotFound, "poll not found"},
 		{"expired", postsvc.ErrPollExpired, http.StatusGone, "expired"},
+		{"own poll", postsvc.ErrOwnPoll, http.StatusForbidden, "you cannot vote on your own poll"},
 		{"already voted", postsvc.ErrAlreadyVoted, http.StatusConflict, "already voted"},
 		{"invalid option", postsvc.ErrInvalidOption, http.StatusBadRequest, "invalid poll option"},
 		{"internal error", errors.New("boom"), http.StatusInternalServerError, "failed to vote"},

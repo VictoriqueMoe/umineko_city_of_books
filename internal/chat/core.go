@@ -613,7 +613,7 @@ func (c *core) messageRowToResponse(row model.ChatMessageRow, media []dto.PostMe
 }
 
 func replyPreviewFromRow(row model.ChatMessageRow) *dto.ChatMessageReplyPreview {
-	if row.ReplyToID == nil || row.ReplyToSenderID == nil || row.ReplyToSenderName == nil || row.ReplyToBody == nil {
+	if row.ReplyToID == nil || row.ReplyToSenderID == nil || row.ReplyToSenderName == nil || row.ReplyToBody == nil || row.ReplyToCreatedAt == nil {
 		return nil
 	}
 
@@ -622,6 +622,7 @@ func replyPreviewFromRow(row model.ChatMessageRow) *dto.ChatMessageReplyPreview 
 		SenderID:   *row.ReplyToSenderID,
 		SenderName: *row.ReplyToSenderName,
 		Body:       *row.ReplyToBody,
+		CreatedAt:  *row.ReplyToCreatedAt,
 	}
 }
 

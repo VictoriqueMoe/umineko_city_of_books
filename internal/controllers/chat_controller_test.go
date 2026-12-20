@@ -447,6 +447,14 @@ func TestChatRoutes_Success(t *testing.T) {
 			wantCode: http.StatusOK,
 		},
 		{
+			name: "get messages with an after cursor pages forwards",
+			req:  chatCtlRequest{method: "GET", path: chatCtlRoomPath + "/messages?after=2024-01-01T00:00:00Z"},
+			expect: func(m *chatsvc.MockService) {
+				m.EXPECT().GetMessagesAfter(mock.Anything, chatCtlUserID, chatCtlRoomID, "2024-01-01T00:00:00Z", 50).Return(&dto.ChatMessageListResponse{}, nil)
+			},
+			wantCode: http.StatusOK,
+		},
+		{
 			name: "send message",
 			req:  chatCtlMessage(t, chatCtlRoomPath+"/messages", nil),
 			expect: func(m *chatsvc.MockService) {

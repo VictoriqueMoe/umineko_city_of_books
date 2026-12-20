@@ -1543,6 +1543,92 @@ func (_c *MockService_GetMessages_Call) RunAndReturn(run func(ctx context.Contex
 	return _c
 }
 
+// GetMessagesAfter provides a mock function for the type MockService
+func (_mock *MockService) GetMessagesAfter(ctx context.Context, userID uuid.UUID, roomID uuid.UUID, after string, limit int) (*dto.ChatMessageListResponse, error) {
+	ret := _mock.Called(ctx, userID, roomID, after, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetMessagesAfter")
+	}
+
+	var r0 *dto.ChatMessageListResponse
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, string, int) (*dto.ChatMessageListResponse, error)); ok {
+		return returnFunc(ctx, userID, roomID, after, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, string, int) *dto.ChatMessageListResponse); ok {
+		r0 = returnFunc(ctx, userID, roomID, after, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*dto.ChatMessageListResponse)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, string, int) error); ok {
+		r1 = returnFunc(ctx, userID, roomID, after, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockService_GetMessagesAfter_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetMessagesAfter'
+type MockService_GetMessagesAfter_Call struct {
+	*mock.Call
+}
+
+// GetMessagesAfter is a helper method to define mock.On call
+//   - ctx context.Context
+//   - userID uuid.UUID
+//   - roomID uuid.UUID
+//   - after string
+//   - limit int
+func (_e *MockService_Expecter) GetMessagesAfter(ctx any, userID any, roomID any, after any, limit any) *MockService_GetMessagesAfter_Call {
+	return &MockService_GetMessagesAfter_Call{Call: _e.mock.On("GetMessagesAfter", ctx, userID, roomID, after, limit)}
+}
+
+func (_c *MockService_GetMessagesAfter_Call) Run(run func(ctx context.Context, userID uuid.UUID, roomID uuid.UUID, after string, limit int)) *MockService_GetMessagesAfter_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockService_GetMessagesAfter_Call) Return(chatMessageListResponse *dto.ChatMessageListResponse, err error) *MockService_GetMessagesAfter_Call {
+	_c.Call.Return(chatMessageListResponse, err)
+	return _c
+}
+
+func (_c *MockService_GetMessagesAfter_Call) RunAndReturn(run func(ctx context.Context, userID uuid.UUID, roomID uuid.UUID, after string, limit int) (*dto.ChatMessageListResponse, error)) *MockService_GetMessagesAfter_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetMessagesBefore provides a mock function for the type MockService
 func (_mock *MockService) GetMessagesBefore(ctx context.Context, userID uuid.UUID, roomID uuid.UUID, before string, limit int) (*dto.ChatMessageListResponse, error) {
 	ret := _mock.Called(ctx, userID, roomID, before, limit)

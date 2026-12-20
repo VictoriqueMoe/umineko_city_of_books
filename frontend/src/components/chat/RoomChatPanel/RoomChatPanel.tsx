@@ -5,8 +5,11 @@ import { isPendingSend, pendingPreview, threadEntryKey } from "../../../domain/c
 import { useAuth } from "../../../hooks/useAuth";
 import { useBlockedUserIds } from "../../../hooks/useBlockedUserIds";
 import { useChatSession } from "../../../hooks/chat/useChatSession";
+import { useMessageAnchor } from "../../../hooks/chat/useMessageAnchor";
 import { MessageBubble } from "../MessageBubble/MessageBubble";
+import { MessageGapRow } from "../MessageGapRow/MessageGapRow";
 import { Lightbox } from "../../Lightbox/Lightbox";
+import { Toast } from "../../Toast/Toast";
 import { ChatComposer, type ChatComposerHandle, type ReplyTarget } from "../ChatComposer/ChatComposer";
 import type { ChatMessage, UserProfile } from "../../../types/api";
 import styles from "./RoomChatPanel.module.css";
@@ -68,14 +71,21 @@ function RoomChatPanelInner({
     const blockedIDs = useBlockedUserIds();
     const [replyingTo, setReplyingTo] = useState<ReplyTarget | null>(null);
     const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+    const [jumpError, setJumpError] = useState<string | null>(null);
     const composerRef = useRef<ChatComposerHandle>(null);
 
     const session = useChatSession({ roomId, user, maxMessages, scrollMode: "instant" });
     const { entries, status } = session;
     const { sender, retry: retrySend, discard: discardSend } = session.sends;
-    const { hasMore, loadingMore } = session.history;
+    const { hasMore, loadingMore, gaps, loadGap, loadUntilMessage } = session.history;
     const { containerRef, contentRef, endRef, onScroll } = session.scroll;
     const { messageId: editingMessageId, start: startEditing, cancel: cancelEditing, save: saveEdit } = session.editing;
+    const anchor = useMessageAnchor({
+        messages: session.messages,
+        loadUntilMessage,
+        onError: setJumpError,
+        followLinks: false,
+    });
 
     const handleReply = useCallback((message: ChatMessage) => {
         setReplyingTo({
@@ -96,6 +106,10 @@ function RoomChatPanelInner({
 
     const handleLightboxClose = useCallback(() => {
         setLightboxSrc(null);
+    }, []);
+
+    const handleJumpErrorDismiss = useCallback(() => {
+        setJumpError(null);
     }, []);
 
     const endedNotice = closedNotice ?? (status === "ended" ? ENDED_NOTICE : null);
@@ -126,32 +140,54 @@ function RoomChatPanelInner({
                             {loadingMore ? "Loading older messages..." : "Scroll up for more"}
                         </div>
                     )}
-                    {entries.map(entry =>
-                        isPendingSend(entry) ? (
-                            <MessageBubble
-                                key={threadEntryKey(entry)}
-                                message={pendingPreview(entry, user, null)}
-                                isOwn
-                                delivery={entry}
-                                onRetrySend={retrySend}
-                                onDiscardSend={discardSend}
-                                onLightbox={setLightboxSrc}
-                            />
-                        ) : (
+                    {entries.flatMap(entry => {
+                        if (isPendingSend(entry)) {
+                            return (
+                                <MessageBubble
+                                    key={threadEntryKey(entry)}
+                                    message={pendingPreview(entry, user, null)}
+                                    isOwn
+                                    delivery={entry}
+                                    onRetrySend={retrySend}
+                                    onDiscardSend={discardSend}
+                                    onLightbox={setLightboxSrc}
+                                    onJump={anchor.handleJumpToMessage}
+                                />
+                            );
+                        }
+
+                        const bubble = (
                             <MessageBubble
                                 key={threadEntryKey(entry)}
                                 message={entry}
                                 isOwn={entry.sender.id === user.id}
                                 senderBlocked={blockedIDs.has(entry.sender.id)}
+                                highlighted={entry.id === anchor.highlightedMsgId}
                                 onLightbox={setLightboxSrc}
                                 onReply={handleReply}
+                                onJump={anchor.handleJumpToMessage}
                                 onEdit={saveEdit}
                                 onEditStart={startEditing}
                                 onEditCancel={handleEditCancel}
                                 editing={editingMessageId === entry.id}
                             />
-                        ),
-                    )}
+                        );
+
+                        const gap = gaps.find(candidate => candidate.before.id === entry.id);
+                        if (!gap) {
+                            return bubble;
+                        }
+
+                        return [
+                            <MessageGapRow
+                                key={`gap:${gap.after.id}:${gap.before.id}`}
+                                gap={gap}
+                                className={styles.chatNotice}
+                                onLoad={loadGap}
+                            />,
+                            bubble,
+                        ];
+                    })}
                     <div ref={endRef} />
                 </div>
             </div>
@@ -169,6 +205,13 @@ function RoomChatPanelInner({
             )}
             {endedNotice && <div className={styles.chatEnded}>{endedNotice}</div>}
             {lightboxSrc && createPortal(<Lightbox src={lightboxSrc} onClose={handleLightboxClose} />, document.body)}
+            {jumpError &&
+                createPortal(
+                    <Toast variant="error" onDismiss={handleJumpErrorDismiss}>
+                        {jumpError}
+                    </Toast>,
+                    document.body,
+                )}
         </div>
     );
 }

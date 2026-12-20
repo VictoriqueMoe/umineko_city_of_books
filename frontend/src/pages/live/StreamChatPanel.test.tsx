@@ -91,6 +91,7 @@ function stubHistory(options: HistoryOptions = {}) {
         setMessages: mocks.setMessages,
         hasMore: options.hasMore ?? false,
         loadingMore: options.loadingMore ?? false,
+        gaps: [],
         containerRef: { current: null },
         contentRef: { current: null },
         endRef: { current: null },

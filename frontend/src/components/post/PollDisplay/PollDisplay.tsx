@@ -10,6 +10,7 @@ import styles from "./PollDisplay.module.css";
 interface PollDisplayProps {
     poll: Poll;
     postId: string;
+    isOwner?: boolean;
     onVoted?: () => void;
 }
 
@@ -34,7 +35,7 @@ function timeRemaining(expiresAt: string): string {
     return `${days}d remaining`;
 }
 
-export function PollDisplay({ poll: initialPoll, postId, onVoted }: PollDisplayProps) {
+export function PollDisplay({ poll: initialPoll, postId, isOwner = false, onVoted }: PollDisplayProps) {
     const { user } = useAuth();
     const [poll, setPoll] = useState(initialPoll);
     const [selected, setSelected] = useState<number | null>(null);
@@ -48,7 +49,7 @@ export function PollDisplay({ poll: initialPoll, postId, onVoted }: PollDisplayP
     });
 
     const hasVoted = poll.user_voted_option !== null;
-    const showResults = hasVoted || poll.expired;
+    const showResults = hasVoted || poll.expired || isOwner;
     const maxPercent = Math.max(...poll.options.map(o => o.percent), 1);
 
     async function handleVote() {

@@ -181,6 +181,15 @@ export async function getRoomMessagesBefore(
     return apiFetch<{ messages: ChatMessage[] }>(`/chat/rooms/${roomId}/messages${qs}`);
 }
 
+export async function getRoomMessagesAfter(
+    roomId: string,
+    after: string,
+    limit?: number,
+): Promise<{ messages: ChatMessage[] }> {
+    const qs = buildQueryString({ after, limit: limit ?? 50 });
+    return apiFetch<{ messages: ChatMessage[] }>(`/chat/rooms/${roomId}/messages${qs}`);
+}
+
 export async function sendChatMessage(roomId: string, payload: SendMessagePayload): Promise<ChatMessage> {
     return apiPost<ChatMessage, SendMessagePayload>(`/chat/rooms/${roomId}/messages`, payload);
 }

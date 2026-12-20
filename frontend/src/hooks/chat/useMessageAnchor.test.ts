@@ -66,14 +66,19 @@ interface AnchorOptions {
     messages?: ChatMessage[];
     found?: boolean;
     route?: string;
+    followLinks?: boolean;
 }
 
 function renderAnchor(options: AnchorOptions = {}) {
     const loadUntilMessage = vi.fn().mockResolvedValue(options.found ?? false);
     const onError = vi.fn();
     const rendered = renderHook(
-        () => useMessageAnchor({ messages: options.messages ?? [], loadUntilMessage, onError }),
-        { wrapper: providerWrapper({ route: options.route ?? "/rooms/room-1" }) },
+        (messages: ChatMessage[]) =>
+            useMessageAnchor({ messages, loadUntilMessage, onError, followLinks: options.followLinks }),
+        {
+            wrapper: providerWrapper({ route: options.route ?? "/rooms/room-1" }),
+            initialProps: options.messages ?? [],
+        },
     );
 
     return { ...rendered, loadUntilMessage, onError };
@@ -150,10 +155,76 @@ describe("useMessageAnchor", () => {
         // then
         expect(onError).toHaveBeenCalledWith("Couldn't locate that message.");
     });
+
+    it("loads a message that is too far back to be on screen, then scrolls to it", async () => {
+        // given
+        vi.useFakeTimers();
+        const { result, loadUntilMessage, onError } = renderAnchor({
+            messages: [makeMessage({ id: "m9" })],
+            found: true,
+        });
+        const target = bubble("m1");
+
+        // when
+        await act(async () => {
+            await result.current.handleJumpToMessage("m1", "2026-01-01T00:00:00Z");
+        });
+        mount(target.container);
+        settle();
+
+        // then
+        expect(loadUntilMessage).toHaveBeenCalledExactlyOnceWith("m1", "2026-01-01T00:00:00Z");
+        expect(target.scrollIntoView).toHaveBeenCalled();
+        expect(result.current.highlightedMsgId).toBe("m1");
+        expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("says why when the older messages cannot be loaded", async () => {
+        // given
+        const { result, loadUntilMessage, onError } = renderAnchor();
+        loadUntilMessage.mockRejectedValue(new Error("Failed to fetch"));
+
+        // when
+        await act(async () => {
+            await result.current.handleJumpToMessage("m1");
+        });
+
+        // then
+        expect(onError).toHaveBeenCalledExactlyOnceWith("Failed to fetch");
+    });
+
+    it("keeps one jump handler as messages arrive so a memoised bubble is not invalidated", () => {
+        // given
+        const { result, rerender } = renderAnchor({ messages: [makeMessage({ id: "m1" })] });
+        const before = result.current.handleJumpToMessage;
+
+        // when
+        rerender([makeMessage({ id: "m1" }), makeMessage({ id: "m2" })]);
+
+        // then
+        expect(result.current.handleJumpToMessage).toBe(before);
+    });
 });
 
 describe("useMessageAnchor arriving from a message link", () => {
     const linked = "/rooms/room-1?at=2026-08-02T10%3A00%3A00Z#msg-m1";
+
+    it("leaves the link to the page's own chat when told not to follow it", () => {
+        // given
+        vi.useFakeTimers();
+        const { loadUntilMessage, onError } = renderAnchor({
+            messages: [makeMessage({ id: "party-1" })],
+            route: linked,
+            followLinks: false,
+        });
+
+        // when
+        settle();
+
+        // then
+        expect(loadUntilMessage).not.toHaveBeenCalled();
+        expect(onError).not.toHaveBeenCalled();
+    });
 
     it("scrolls to and highlights the linked message once the thread settles", () => {
         // given

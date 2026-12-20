@@ -52,6 +52,7 @@ function roomsListRequest(params: RoomsListParams) {
 
 export {
     getRoomMessages as fetchRoomMessages,
+    getRoomMessagesAfter as fetchRoomMessagesAfter,
     getRoomMessagesBefore as fetchRoomMessagesBefore,
 } from "../../api/endpoints/chat";
 

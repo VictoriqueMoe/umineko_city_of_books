@@ -37,6 +37,7 @@ interface MessageBubbleProps {
     onDiscardSend?: (nonce: string) => void;
     onLightbox?: (src: string) => void;
     onReply?: (msg: ChatMessage) => void;
+    onJump?: (messageId: string, createdAt?: string) => void;
     onReactionToggle?: (msg: ChatMessage, emoji: string) => void;
     onPinToggle?: (msg: ChatMessage) => void;
     onDelete?: (msg: ChatMessage) => void;
@@ -60,13 +61,6 @@ const LONG_PRESS_MS = 450;
 const PICKER_SIZE = { width: 320, height: 360 };
 const NATIVE_MENU_TARGETS = "a, img, video, audio, textarea, input, [data-reactor-popover]";
 const PLACES_ITS_OWN_FOCUS: MessageActionId[] = ["react", "edit"];
-
-function jumpToMessage(id: string) {
-    const el = document.getElementById(`chat-msg-${id}`);
-    if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-}
 
 function viewportSize() {
     return { width: window.innerWidth, height: window.innerHeight };
@@ -142,6 +136,7 @@ function MessageBubbleBase({
     onDiscardSend,
     onLightbox,
     onReply,
+    onJump,
     onReactionToggle,
     onPinToggle,
     onDelete,
@@ -398,6 +393,7 @@ function MessageBubbleBase({
         clearBubbleLongPressTimer();
     }
 
+    const menuOpen = menuOrigin !== null || pickerOrigin !== null || reactorsPopover !== null;
     const isSystemMessage = message.is_system;
     const sending = delivery?.delivery === "sending";
     const failure = delivery?.delivery === "failed" ? delivery : null;
@@ -439,7 +435,7 @@ function MessageBubbleBase({
             return;
         }
 
-        jumpToMessage(message.reply_to.id);
+        onJump?.(message.reply_to.id, message.reply_to.created_at);
     }
 
     if (isSystemMessage) {
@@ -470,6 +466,7 @@ function MessageBubbleBase({
             ref={rootRef}
             className={classes.join(" ")}
             aria-busy={sending || undefined}
+            data-menu-open={menuOpen ? "" : undefined}
             onContextMenu={handleContextMenu}
             onPointerDown={handleBubblePointerDown}
             onPointerUp={handleBubblePointerEnd}
@@ -549,7 +546,7 @@ function MessageBubbleBase({
                     </div>
                 )}
                 {message.reactions && message.reactions.length > 0 && (
-                    <div className={styles.reactionRow}>
+                    <div className={styles.reactionRow} data-holds-scroll="">
                         {message.reactions.map(r => {
                             const names = r.display_names ?? [];
                             const isOpen = reactorsPopover === r.emoji;
@@ -621,7 +618,7 @@ function MessageBubbleBase({
                         <span className={styles.sendFailureText}>
                             <strong>Not sent.</strong> <span dir="auto">{failure.error}</span>
                         </span>
-                        <span className={styles.sendFailureActions}>
+                        <span className={styles.sendFailureActions} data-holds-scroll="">
                             <button
                                 type="button"
                                 className={`${styles.editBtn} ${styles.editBtnPrimary}`}
@@ -653,7 +650,7 @@ function MessageBubbleBase({
                 )}
             </div>
             {actions.length > 0 && (
-                <div ref={actionsRef} className={styles.actions}>
+                <div ref={actionsRef} className={styles.actions} data-holds-scroll="">
                     {actions.map(action => (
                         <button
                             key={action.id}
@@ -750,7 +747,7 @@ function EditRow({ initialBody, onCommit, onCancel }: EditRowProps) {
                     rows={1}
                 />
             </div>
-            <div className={styles.editActions}>
+            <div className={styles.editActions} data-holds-scroll="">
                 <button type="button" className={styles.editBtn} onClick={onCancel} disabled={saving}>
                     Cancel
                 </button>

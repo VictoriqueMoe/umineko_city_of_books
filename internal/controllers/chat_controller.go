@@ -313,11 +313,14 @@ func (s *Service) getMessages(ctx fiber.Ctx) error {
 
 	limit := fiber.Query[int](ctx, "limit", 50)
 	before := ctx.Query("before")
+	after := ctx.Query("after")
 
 	var resp *dto.ChatMessageListResponse
 	var err error
 	if before != "" {
 		resp, err = s.ChatService.GetMessagesBefore(ctx.Context(), userID, roomID, before, limit)
+	} else if after != "" {
+		resp, err = s.ChatService.GetMessagesAfter(ctx.Context(), userID, roomID, after, limit)
 	} else {
 		offset := fiber.Query[int](ctx, "offset", 0)
 		resp, err = s.ChatService.GetMessages(ctx.Context(), userID, roomID, limit, offset)

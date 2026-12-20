@@ -106,8 +106,8 @@ interface FullyWiredBubble {
     onCopyLink: ReturnType<typeof vi.fn>;
 }
 
-function renderFullyWired(): FullyWiredBubble {
-    const message = makeChatMessage();
+function renderFullyWired(overrides: Partial<ChatMessage> = {}): FullyWiredBubble {
+    const message = makeChatMessage(overrides);
     const handlers = {
         onReply: vi.fn(),
         onReactionToggle: vi.fn(),
@@ -293,23 +293,23 @@ describe("MessageBubble", () => {
         expect(screen.queryByText("(edited)")).not.toBeInTheDocument();
     });
 
-    it("shows the quoted message a reply was aimed at and scrolls to it when the quote is clicked", async () => {
+    it("shows the quoted message a reply was aimed at and jumps to it when the quote is clicked", async () => {
         // given
-        const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+        const onJump = vi.fn();
         const user = userEvent.setup();
-        const quoted = makeChatMessage({ id: "m0", body: "the earlier statement" });
         const reply = makeChatMessage({
             id: "m1",
-            reply_to: { id: "m0", sender_id: "u2", sender_name: "Battler", body: "an earlier claim" },
+            reply_to: {
+                id: "m0",
+                sender_id: "u2",
+                sender_name: "Battler",
+                body: "an earlier claim",
+                created_at: "2026-01-01T00:00:00Z",
+            },
         });
 
         // when
-        renderWithProviders(
-            <>
-                <MessageBubble message={quoted} isOwn={false} />
-                <MessageBubble message={reply} isOwn={false} />
-            </>,
-        );
+        renderWithProviders(<MessageBubble message={reply} isOwn={false} onJump={onJump} />);
 
         // then
         expect(screen.getByText("Battler")).toBeInTheDocument();
@@ -319,7 +319,32 @@ describe("MessageBubble", () => {
         await user.click(screen.getByText("an earlier claim"));
 
         // then
-        expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
+        expect(onJump).toHaveBeenCalledExactlyOnceWith("m0", "2026-01-01T00:00:00Z");
+    });
+
+    it("jumps to the quoted message when the quote is a link, instead of opening the link", async () => {
+        // given
+        const url = "https://www.youtube.com/watch?v=F9bx6k7-hko";
+        const onJump = vi.fn();
+        const user = userEvent.setup();
+        const reply = makeChatMessage({
+            id: "m1",
+            reply_to: {
+                id: "m0",
+                sender_id: "u2",
+                sender_name: "Battler",
+                body: url,
+                created_at: "2026-01-01T00:00:00Z",
+            },
+        });
+        renderWithProviders(<MessageBubble message={reply} isOwn={false} onJump={onJump} />);
+
+        // when
+        await user.click(screen.getByText(url));
+
+        // then
+        expect(screen.queryByRole("link", { name: url })).not.toBeInTheDocument();
+        expect(onJump).toHaveBeenCalledExactlyOnceWith("m0", "2026-01-01T00:00:00Z");
     });
 
     it("keeps a spoiler in the quoted message hidden and renders its formatting", () => {
@@ -926,6 +951,47 @@ describe("MessageBubble context menu", () => {
         // then
         expect(onReactionToggle).toHaveBeenCalledWith(message, STAR);
         expect(screen.queryByRole("button", { name: "choose star" })).not.toBeInTheDocument();
+    });
+
+    const openMenuCases: { name: string; open: () => void }[] = [
+        { name: "its menu", open: () => fireEvent.contextMenu(screen.getByText(BODY)) },
+        { name: "the emoji picker", open: () => fireEvent.click(screen.getByRole("button", { name: "React" })) },
+        { name: "the list of who reacted", open: () => fireEvent.contextMenu(chipFor(HEART)) },
+    ];
+
+    for (const menuCase of openMenuCases) {
+        it(`tells the chat to hold still while ${menuCase.name} is open`, async () => {
+            // given
+            const user = userEvent.setup();
+            renderFullyWired({ reactions: [makeReaction({ emoji: HEART })] });
+            expect(bubbleOf()).not.toHaveAttribute("data-menu-open");
+
+            // when
+            menuCase.open();
+
+            // then
+            expect(bubbleOf()).toHaveAttribute("data-menu-open");
+
+            // when
+            const dismiss = screen.queryByRole("button", { name: "dismiss emoji" }) ?? document.body;
+            await user.click(dismiss);
+
+            // then
+            expect(bubbleOf()).not.toHaveAttribute("data-menu-open");
+        });
+    }
+
+    it("marks its buttons as a place where the chat holds still", () => {
+        // given
+        const reactions = [makeReaction({ emoji: HEART })];
+
+        // when
+        renderFullyWired({ reactions });
+
+        // then
+        expect(screen.getByRole("button", { name: "Reply" }).closest("[data-holds-scroll]")).not.toBeNull();
+        expect(chipFor(HEART).closest("[data-holds-scroll]")).not.toBeNull();
+        expect(screen.getByText(BODY).closest("[data-holds-scroll]")).toBeNull();
     });
 
     it("stays open while the message list scrolls underneath it and closes when the page is clicked elsewhere", async () => {

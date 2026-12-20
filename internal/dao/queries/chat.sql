@@ -227,7 +227,7 @@ SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url
        pmem.nickname AS reply_member_nickname,
        pu.display_name AS reply_display_name,
        pu.username AS reply_username,
-       parent.body AS reply_to_body,
+       parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
        cm.pinned_at, cm.pinned_by, cm.edited_at,
        COALESCE(mem.nickname, '')::text AS sender_nickname,
        COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
@@ -253,7 +253,7 @@ WHERE cm.room_id = $1
 -- name: ListChatRoomMessages :many
 SELECT sub.id, sub.room_id, sub.sender_id, sub.username, sub.display_name, sub.avatar_url,
        sub.sender_role, sub.body, sub.is_system, sub.created_at, sub.reply_to_id,
-       sub.reply_to_sender_id, sub.reply_member_nickname, sub.reply_display_name, sub.reply_username, sub.reply_to_body,
+       sub.reply_to_sender_id, sub.reply_member_nickname, sub.reply_display_name, sub.reply_username, sub.reply_to_body, sub.reply_to_created_at,
        sub.pinned_at, sub.pinned_by, sub.edited_at, sub.sender_nickname, sub.sender_member_avatar, sub.client_nonce
 FROM (
     SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url,
@@ -263,7 +263,7 @@ FROM (
            pmem.nickname AS reply_member_nickname,
            pu.display_name AS reply_display_name,
            pu.username AS reply_username,
-           parent.body AS reply_to_body,
+           parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
            cm.pinned_at, cm.pinned_by, cm.edited_at,
            COALESCE(mem.nickname, '')::text AS sender_nickname,
            COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
@@ -290,7 +290,7 @@ ORDER BY sub.created_at ASC, sub.id ASC;
 -- name: ListChatRoomMessagesBefore :many
 SELECT sub.id, sub.room_id, sub.sender_id, sub.username, sub.display_name, sub.avatar_url,
        sub.sender_role, sub.body, sub.is_system, sub.created_at, sub.reply_to_id,
-       sub.reply_to_sender_id, sub.reply_member_nickname, sub.reply_display_name, sub.reply_username, sub.reply_to_body,
+       sub.reply_to_sender_id, sub.reply_member_nickname, sub.reply_display_name, sub.reply_username, sub.reply_to_body, sub.reply_to_created_at,
        sub.pinned_at, sub.pinned_by, sub.edited_at, sub.sender_nickname, sub.sender_member_avatar, sub.client_nonce
 FROM (
     SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url,
@@ -300,7 +300,7 @@ FROM (
            pmem.nickname AS reply_member_nickname,
            pu.display_name AS reply_display_name,
            pu.username AS reply_username,
-           parent.body AS reply_to_body,
+           parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
            cm.pinned_at, cm.pinned_by, cm.edited_at,
            COALESCE(mem.nickname, '')::text AS sender_nickname,
            COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
@@ -327,6 +327,41 @@ FROM (
 ) sub
 ORDER BY sub.created_at ASC, sub.id ASC;
 
+-- name: ListChatRoomMessagesAfter :many
+SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url,
+       COALESCE(ur.role, '')::text AS sender_role,
+       cm.body, cm.is_system, cm.created_at, cm.reply_to_id,
+       parent.sender_id AS reply_to_sender_id,
+       pmem.nickname AS reply_member_nickname,
+       pu.display_name AS reply_display_name,
+       pu.username AS reply_username,
+       parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
+       cm.pinned_at, cm.pinned_by, cm.edited_at,
+       COALESCE(mem.nickname, '')::text AS sender_nickname,
+       COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
+       cm.client_nonce
+FROM chat_messages cm
+JOIN users u ON cm.sender_id = u.id
+LEFT JOIN user_roles ur ON ur.user_id = u.id
+LEFT JOIN chat_messages parent ON cm.reply_to_id = parent.id
+LEFT JOIN users pu ON parent.sender_id = pu.id
+LEFT JOIN chat_room_members pmem ON pmem.room_id = cm.room_id AND pmem.user_id = parent.sender_id
+LEFT JOIN chat_room_members mem ON mem.room_id = cm.room_id AND mem.user_id = cm.sender_id
+WHERE cm.room_id = sqlc.arg(room_id)
+  AND cm.created_at >= sqlc.arg(after_time)::timestamptz
+  AND (
+    cm.created_at > sqlc.arg(after_time)::timestamptz
+    OR (sqlc.arg(after_id)::text != '' AND cm.id::text > sqlc.arg(after_id)::text)
+)
+  AND cm.created_at >= COALESCE(
+      (SELECT m.joined_at
+         FROM chat_room_members m
+         JOIN chat_rooms cr ON cr.id = m.room_id AND cr.type = 'dm'
+        WHERE m.room_id = sqlc.arg(room_id) AND m.user_id = sqlc.arg(viewer_id)),
+      cm.created_at)
+ORDER BY cm.created_at ASC, cm.id ASC
+LIMIT sqlc.arg(row_limit);
+
 -- name: ListChatRoomMediaAttachments :many
 SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url,
        COALESCE(ur.role, '')::text AS sender_role,
@@ -335,7 +370,7 @@ SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url
        pmem.nickname AS reply_member_nickname,
        pu.display_name AS reply_display_name,
        pu.username AS reply_username,
-       parent.body AS reply_to_body,
+       parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
        cm.pinned_at, cm.pinned_by, cm.edited_at,
        COALESCE(mem.nickname, '')::text AS sender_nickname,
        COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
@@ -370,7 +405,7 @@ SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url
        pmem.nickname AS reply_member_nickname,
        pu.display_name AS reply_display_name,
        pu.username AS reply_username,
-       parent.body AS reply_to_body,
+       parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
        cm.pinned_at, cm.pinned_by, cm.edited_at,
        COALESCE(mem.nickname, '')::text AS sender_nickname,
        COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
@@ -405,7 +440,7 @@ SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url
        pmem.nickname AS reply_member_nickname,
        pu.display_name AS reply_display_name,
        pu.username AS reply_username,
-       parent.body AS reply_to_body,
+       parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
        cm.pinned_at, cm.pinned_by, cm.edited_at,
        COALESCE(mem.nickname, '')::text AS sender_nickname,
        COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
@@ -434,7 +469,7 @@ SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url
        pmem.nickname AS reply_member_nickname,
        pu.display_name AS reply_display_name,
        pu.username AS reply_username,
-       parent.body AS reply_to_body,
+       parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
        cm.pinned_at, cm.pinned_by, cm.edited_at,
        COALESCE(mem.nickname, '')::text AS sender_nickname,
        COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,
@@ -456,7 +491,7 @@ SELECT cm.id, cm.room_id, cm.sender_id, u.username, u.display_name, u.avatar_url
        pmem.nickname AS reply_member_nickname,
        pu.display_name AS reply_display_name,
        pu.username AS reply_username,
-       parent.body AS reply_to_body,
+       parent.body AS reply_to_body, parent.created_at AS reply_to_created_at,
        cm.pinned_at, cm.pinned_by, cm.edited_at,
        COALESCE(mem.nickname, '')::text AS sender_nickname,
        COALESCE(mem.avatar_url, '')::text AS sender_member_avatar,

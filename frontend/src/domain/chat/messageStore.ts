@@ -27,17 +27,19 @@ export function dedupeById(known: ChatMessage[], incoming: ChatMessage[]): ChatM
     return unique;
 }
 
+function compareChronological(a: MessageCursorSource, b: MessageCursorSource): number {
+    const ta = Date.parse(a.created_at);
+    const tb = Date.parse(b.created_at);
+    if (ta !== tb) {
+        return ta - tb;
+    }
+
+    return a.id.localeCompare(b.id);
+}
+
 export function mergeChronological(current: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
     const merged = [...current, ...dedupeById(current, incoming)];
-    merged.sort((a, b) => {
-        const ta = Date.parse(a.created_at);
-        const tb = Date.parse(b.created_at);
-        if (ta !== tb) {
-            return ta - tb;
-        }
-
-        return a.id.localeCompare(b.id);
-    });
+    merged.sort(compareChronological);
 
     return merged;
 }
@@ -75,12 +77,52 @@ export function upsertById(current: ChatMessage[], message: ChatMessage): ChatMe
     return next;
 }
 
+export type MessageGap = {
+    after: MessageCursorSource;
+    before: MessageCursorSource;
+};
+
+export type MessageGapEdge = keyof MessageGap;
+
+export const NO_GAPS: MessageGap[] = [];
+
+function sameGap(a: MessageGap, b: MessageGap): boolean {
+    return a.after.id === b.after.id && a.before.id === b.before.id;
+}
+
+function locateGaps(messages: ChatMessage[], edges: MessageCursorSource[]): MessageGap[] {
+    if (edges.length === 0) {
+        return NO_GAPS;
+    }
+
+    const gaps: MessageGap[] = [];
+    for (const edge of edges) {
+        const next = messages.findIndex(message => compareChronological(message, edge) > 0);
+        if (next < 1) {
+            continue;
+        }
+
+        const before = messages[next];
+        if (gaps.some(gap => gap.before.id === before.id)) {
+            continue;
+        }
+
+        gaps.push({
+            after: { created_at: edge.created_at, id: edge.id },
+            before: { created_at: before.created_at, id: before.id },
+        });
+    }
+
+    return gaps;
+}
+
 export type MessagePatch = (current: ChatMessage[]) => ChatMessage[];
 
 export interface MessageListState {
     roomId: string | undefined;
     messages: ChatMessage[];
     hasMore: boolean;
+    gaps: MessageGap[];
 }
 
 export type MessageListAction =
@@ -92,16 +134,28 @@ export type MessageListAction =
     | { type: "messageUpserted"; roomId: string | undefined; message: ChatMessage; limit?: number }
     | { type: "olderLoaded"; roomId: string | undefined; messages: ChatMessage[]; limit?: number }
     | { type: "gapLoaded"; roomId: string | undefined; messages: ChatMessage[]; limit?: number }
+    | {
+          type: "gapFilled";
+          roomId: string;
+          gap: MessageGap;
+          edge: MessageGapEdge;
+          messages: ChatMessage[];
+          limit?: number;
+      }
     | { type: "resynced"; roomId: string | undefined; messages: ChatMessage[]; limit?: number }
     | { type: "messagesPatched"; roomId: string | undefined; patch: MessagePatch; limit?: number }
     | { type: "hasMoreChanged"; hasMore: boolean };
 
 export function emptyMessageList(roomId: string | undefined): MessageListState {
-    return { roomId, messages: [], hasMore: false };
+    return { roomId, messages: [], hasMore: false, gaps: NO_GAPS };
 }
 
 function messagesFor(state: MessageListState, roomId: string | undefined): ChatMessage[] {
     return state.roomId === roomId ? state.messages : [];
+}
+
+function gapEdgesFor(state: MessageListState, roomId: string | undefined): MessageCursorSource[] {
+    return state.roomId === roomId ? state.gaps.map(gap => gap.after) : [];
 }
 
 function windowed(
@@ -109,6 +163,7 @@ function windowed(
     roomId: string | undefined,
     next: ChatMessage[],
     limit: number | undefined,
+    gapEdges = gapEdgesFor(state, roomId),
 ): MessageListState {
     const { messages, trimmed } = trimToWindow(next, limit);
 
@@ -116,7 +171,34 @@ function windowed(
         roomId,
         messages,
         hasMore: trimmed || (state.roomId === roomId && state.hasMore),
+        gaps: locateGaps(messages, gapEdges),
     };
+}
+
+function joinRun(
+    state: MessageListState,
+    roomId: string | undefined,
+    run: ChatMessage[],
+    from: MessageCursorSource,
+    to: MessageCursorSource,
+    limit: number | undefined,
+): MessageListState {
+    const base = messagesFor(state, roomId);
+    const known = new Set(base.map(message => message.id));
+    const gapEdges = gapEdgesFor(state, roomId).filter(
+        edge => compareChronological(edge, from) < 0 || compareChronological(edge, to) >= 0,
+    );
+
+    if (from === run[0] && !known.has(from.id)) {
+        const earlier = base.filter(message => compareChronological(message, from) < 0);
+        gapEdges.push(...earlier.slice(-1));
+    }
+
+    if (to === run[run.length - 1] && !known.has(to.id)) {
+        gapEdges.push(to);
+    }
+
+    return windowed(state, roomId, mergeChronological(base, run), limit, gapEdges);
 }
 
 export function messageListReducer(state: MessageListState, action: MessageListAction): MessageListState {
@@ -133,13 +215,14 @@ export function messageListReducer(state: MessageListState, action: MessageListA
                 roomId: action.roomId,
                 messages: action.messages,
                 hasMore: action.messages.length < action.total,
+                gaps: NO_GAPS,
             };
         }
         case "historyFailed": {
             return emptyMessageList(action.roomId);
         }
         case "seeded": {
-            return { roomId: action.roomId, messages: action.messages, hasMore: false };
+            return { roomId: action.roomId, messages: action.messages, hasMore: false, gaps: NO_GAPS };
         }
         case "messageReceived": {
             const base = messagesFor(state, action.roomId);
@@ -156,17 +239,27 @@ export function messageListReducer(state: MessageListState, action: MessageListA
 
             return windowed(state, action.roomId, [...dedupeById(base, action.messages), ...base], action.limit);
         }
-        case "gapLoaded": {
-            const base = messagesFor(state, action.roomId);
-
-            return windowed(state, action.roomId, mergeChronological(base, action.messages), action.limit);
-        }
+        case "gapLoaded":
         case "resynced": {
-            const base = messagesFor(state, action.roomId);
-            const fresh = dedupeById(base, action.messages);
-            const next = fresh.length === 0 ? base : [...base, ...fresh];
+            const { roomId, messages: run, limit } = action;
+            const base = messagesFor(state, roomId);
+            if (dedupeById(base, run).length === 0) {
+                return windowed(state, roomId, base, limit);
+            }
 
-            return windowed(state, action.roomId, next, action.limit);
+            return joinRun(state, roomId, run, run[0], run[run.length - 1], limit);
+        }
+        case "gapFilled": {
+            const { roomId, gap, edge, messages: run, limit } = action;
+            if (state.roomId !== roomId || !state.gaps.some(open => sameGap(open, gap))) {
+                return state;
+            }
+
+            if (edge === "after") {
+                return joinRun(state, roomId, run, gap.after, run[run.length - 1] ?? gap.before, limit);
+            }
+
+            return joinRun(state, roomId, run, run[0] ?? gap.after, gap.before, limit);
         }
         case "messagesPatched": {
             const base = messagesFor(state, action.roomId);

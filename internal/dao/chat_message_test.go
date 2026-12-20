@@ -185,6 +185,12 @@ func TestChatDAO_InsertMessage_ReplyPreview(t *testing.T) {
 			assert.Equal(t, "parent", *got.ReplyToBody)
 			require.NotNil(t, got.ReplyToSenderName)
 			assert.Equal(t, tc.want, *got.ReplyToSenderName)
+
+			parent, err := repos.Chat.GetMessageByID(ctx, parentID)
+			require.NoError(t, err)
+			require.NotNil(t, parent)
+			require.NotNil(t, got.ReplyToCreatedAt)
+			assert.Equal(t, parent.CreatedAt, *got.ReplyToCreatedAt)
 		})
 	}
 }
@@ -294,6 +300,68 @@ func TestChatDAO_GetMessagesBefore_CursorWithIDPaginatesSameSecondMessages(t *te
 	assert.Equal(t, ids[0], secondPage[0].ID.String())
 }
 
+func TestChatDAO_GetMessagesAfter(t *testing.T) {
+	// given
+	repos := daotest.NewRepos(t)
+	ctx := context.Background()
+	user := daotest.CreateUser(t, repos)
+	roomID := daotest.CreateChatRoom(t, repos, user.ID, daotest.WithRoomMembers(user.ID))
+	firstID := daotest.SendChatMessage(t, repos, roomID, user.ID, "first")
+	secondID := daotest.SendChatMessage(t, repos, roomID, user.ID, "second")
+	thirdID := daotest.SendChatMessage(t, repos, roomID, user.ID, "third")
+	daotest.BackdateChatMessage(t, repos, firstID, "2024-01-01 00:30:00")
+	daotest.BackdateChatMessage(t, repos, secondID, "2024-01-01 02:00:00")
+	daotest.BackdateChatMessage(t, repos, thirdID, "2024-01-01 03:00:00")
+
+	tests := []struct {
+		name  string
+		after string
+		limit int
+		want  []uuid.UUID
+	}{
+		{name: "a cursor before every message returns them all oldest first", after: "2000-01-01T00:00:00Z", limit: 20, want: []uuid.UUID{firstID, secondID, thirdID}},
+		{name: "the limit keeps the messages closest to the cursor", after: "2000-01-01T00:00:00Z", limit: 2, want: []uuid.UUID{firstID, secondID}},
+		{name: "the message the cursor points at is left out", after: "2024-01-01T00:30:00Z|" + firstID.String(), limit: 20, want: []uuid.UUID{secondID, thirdID}},
+		{name: "a bare timestamp leaves out messages sent at that moment", after: "2024-01-01T02:00:00Z", limit: 20, want: []uuid.UUID{thirdID}},
+		{name: "a cursor after every message returns nothing", after: "2099-01-01T00:00:00Z", limit: 20, want: nil},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// when
+			msgs, err := repos.Chat.GetMessagesAfter(ctx, spec.ChatMessageNewerPage{RoomID: roomID, ViewerID: user.ID, After: tc.after, Limit: tc.limit})
+
+			// then
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, messageRowIDs(msgs))
+		})
+	}
+}
+
+func TestChatDAO_GetMessagesAfter_CursorWithIDPaginatesSameSecondMessages(t *testing.T) {
+	// given
+	repos := daotest.NewRepos(t)
+	ctx := context.Background()
+	user := daotest.CreateUser(t, repos)
+	roomID := daotest.CreateChatRoom(t, repos, user.ID, daotest.WithRoomMembers(user.ID))
+
+	ids := make([]string, 0, 3)
+	for range 3 {
+		id := daotest.SendChatMessage(t, repos, roomID, user.ID, "m")
+		daotest.BackdateChatMessage(t, repos, id, "2024-01-01 00:00:00")
+		ids = append(ids, id.String())
+	}
+	slices.Sort(ids)
+
+	// when
+	msgs, err := repos.Chat.GetMessagesAfter(ctx, spec.ChatMessageNewerPage{RoomID: roomID, ViewerID: user.ID, After: "2024-01-01T00:00:00Z|" + ids[0], Limit: 20})
+
+	// then
+	require.NoError(t, err)
+	require.Len(t, msgs, 2)
+	assert.Equal(t, ids[1:], []string{msgs[0].ID.String(), msgs[1].ID.String()})
+}
+
 func TestChatDAO_DMRejoinHidesEarlierMessagesAndPinsFromTheRejoinerOnly(t *testing.T) {
 	// given a dm pair with messages and a pinned message backdated before the leaver rejoined
 	repos := daotest.NewRepos(t)
@@ -325,6 +393,10 @@ func TestChatDAO_DMRejoinHidesEarlierMessagesAndPinsFromTheRejoinerOnly(t *testi
 	require.NoError(t, err)
 	require.Len(t, mine, 1, "the member who deleted the chat only sees what came after")
 	assert.Equal(t, "after", mine[0].Body)
+
+	paged, err := repos.Chat.GetMessagesAfter(ctx, spec.ChatMessageNewerPage{RoomID: roomID, ViewerID: leaver.ID, After: "2000-01-01T00:00:00Z", Limit: 50})
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{afterID}, messageRowIDs(paged), "paging forwards must not reach what came before the rejoin")
 
 	theirs, err := repos.Chat.GetMessagesForMember(ctx, spec.ChatMessagePage{RoomID: roomID, ViewerID: stayer.ID, Limit: 50})
 	require.NoError(t, err)

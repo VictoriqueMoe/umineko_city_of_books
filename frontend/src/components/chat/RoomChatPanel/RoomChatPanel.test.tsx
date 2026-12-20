@@ -1,5 +1,6 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { MessageGap } from "../../../domain/chat/messageStore";
 import type { PendingSend, ThreadEntry } from "../../../domain/chat/optimisticSend";
 import { makeChatMessage, makePendingSend, makeUser } from "../../../test-utils/fixtures";
 import { renderWithProviders } from "../../../test-utils/render";
@@ -19,6 +20,7 @@ const mocks = vi.hoisted(() => ({
     setMessages: vi.fn(),
     seedMessages: vi.fn(),
     loadUntilMessage: vi.fn(),
+    loadGap: vi.fn(),
     resync: vi.fn(),
     onScroll: vi.fn(),
     toBottom: vi.fn(),
@@ -43,9 +45,13 @@ vi.mock("../MessageBubble/MessageBubble", () => ({
         delivery?: Pick<PendingSend, "nonce" | "delivery" | "error">;
         onRetrySend?: (nonce: string) => void;
         onDiscardSend?: (nonce: string) => void;
+        onJump?: (messageId: string, createdAt?: string) => void;
     }) => (
         <div data-testid="bubble" data-delivery={props.delivery?.delivery ?? "delivered"}>
             {props.message.body}
+            <button type="button" onClick={() => props.onJump?.("msg-0", "2026-08-01T09:00:00Z")}>
+                quote
+            </button>
             {props.delivery && (
                 <button type="button" onClick={() => props.onRetrySend?.(props.delivery?.nonce ?? "")}>
                     retry
@@ -84,6 +90,7 @@ interface SessionStub {
     sender?: ChatSender | null;
     hasMore?: boolean;
     loadingMore?: boolean;
+    gaps?: MessageGap[];
 }
 
 function stubSession({
@@ -93,6 +100,7 @@ function stubSession({
     sender = { roomId: "session-7", send: mocks.send },
     hasMore = false,
     loadingMore = false,
+    gaps = [],
 }: SessionStub = {}) {
     const entries: ThreadEntry[] = [...messages, ...pending];
     const session: ChatSession = {
@@ -108,6 +116,8 @@ function stubSession({
         history: {
             hasMore,
             loadingMore,
+            gaps,
+            loadGap: mocks.loadGap,
             setMessages: mocks.setMessages,
             addMessage: mocks.addMessage,
             seedMessages: mocks.seedMessages,
@@ -297,6 +307,40 @@ describe("RoomChatPanel", () => {
         const bubbles = screen.getAllByTestId("bubble");
         expect(bubbles.map(bubble => bubble.getAttribute("data-delivery"))).toEqual(["delivered", "sending"]);
         expect(bubbles[1]).toHaveTextContent("first!");
+    });
+
+    it("marks the place where messages are missing, right above the message that follows them", () => {
+        // given
+        const old = makeMessage({ id: "old", body: "long ago", created_at: "2026-07-01T00:00:00Z" });
+        const recent = makeMessage({ id: "recent", body: "just now" });
+        const gap = {
+            after: { id: "old", created_at: old.created_at },
+            before: { id: "recent", created_at: recent.created_at },
+        };
+        stubSession({ messages: [old, recent], gaps: [gap] });
+
+        // when
+        renderPanel();
+
+        // then
+        const row = screen.getByText("Loading the messages in between...");
+        const [first, second] = screen.getAllByTestId("bubble");
+        expect(row.previousElementSibling).toBe(first);
+        expect(row.nextElementSibling).toBe(second);
+    });
+
+    it("goes looking for a quoted message that is no longer on screen and says when it is gone", async () => {
+        // given
+        mocks.loadUntilMessage.mockResolvedValue(false);
+        stubSession({ messages: [makeMessage()] });
+        renderPanel();
+
+        // when
+        fireEvent.click(screen.getByRole("button", { name: "quote" }));
+
+        // then
+        expect(await screen.findByRole("status")).toHaveTextContent("Couldn't locate that message.");
+        expect(mocks.loadUntilMessage).toHaveBeenCalledExactlyOnceWith("msg-0", "2026-08-01T09:00:00Z");
     });
 
     it("lets the viewer retry a failed stream chat message from its bubble", () => {

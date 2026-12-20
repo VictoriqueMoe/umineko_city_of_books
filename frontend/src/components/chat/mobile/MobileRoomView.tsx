@@ -289,6 +289,8 @@ export function MobileRoomView({ controller }: { controller: RoomController }) {
                 entries={session.entries}
                 hasMore={session.hasMore}
                 loadingMore={session.loadingMore}
+                gaps={session.gaps}
+                onLoadGap={session.loadGap}
                 highlightedMessageId={anchor.highlightedMsgId}
                 editingMessageId={session.editingMessageId}
                 viewerTimedOut={room.viewerTimedOut}
@@ -299,6 +301,7 @@ export function MobileRoomView({ controller }: { controller: RoomController }) {
                 onScroll={session.onScroll}
                 onLightbox={panels.setLightboxSrc}
                 onReply={session.setReplyingTo}
+                onJump={anchor.jumpTo}
                 onStartEditing={session.startEditing}
                 onCancelEditing={session.cancelEditing}
                 onToggleReaction={session.toggleReaction}

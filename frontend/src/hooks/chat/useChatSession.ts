@@ -10,7 +10,7 @@ import {
     applyReaction,
     applySiteRoleChangeToMessages,
 } from "../../domain/chat/messagePatches";
-import { appendIfUnknown } from "../../domain/chat/messageStore";
+import { appendIfUnknown, NO_GAPS } from "../../domain/chat/messageStore";
 import { deliveredNonce, mergeThread, type ThreadEntry } from "../../domain/chat/optimisticSend";
 import { playAudio, playMessageSound } from "../../platform/sound";
 import type { ChatMessage, ChatRoom, UserProfile } from "../../types/api";
@@ -71,6 +71,8 @@ export interface ChatSessionSends {
 export interface ChatSessionHistory {
     hasMore: boolean;
     loadingMore: boolean;
+    gaps: MessageHistory["gaps"];
+    loadGap: MessageHistory["loadGap"];
     setMessages: MessageHistory["setMessages"];
     addMessage: MessageHistory["addMessage"];
     seedMessages: MessageHistory["seedMessages"];
@@ -389,6 +391,8 @@ export function useChatSession(options: UseChatSessionOptions): ChatSession {
         history: {
             hasMore: live && history.hasMore,
             loadingMore: live && history.loadingMore,
+            gaps: live ? history.gaps : NO_GAPS,
+            loadGap: history.loadGap,
             setMessages: history.setMessages,
             addMessage: history.addMessage,
             seedMessages: history.seedMessages,

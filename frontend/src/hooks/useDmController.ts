@@ -65,6 +65,8 @@ export function useDmController() {
         discardSend: session.discardSend,
         hasMore: session.hasMore,
         loadingMore: session.loadingMore,
+        gaps: session.gaps,
+        loadGap: session.loadGap,
         loadUntilMessage: session.history.loadUntilMessage,
         messagesContainerRef: session.containerRef,
         messagesContentRef: session.contentRef,

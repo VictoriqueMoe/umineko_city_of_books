@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import type { ChatMessage } from "../../types/api";
+import { errorMessage } from "../../utils/errorMessage";
 
 const HASH_PREFIX = "#msg-";
 const HIGHLIGHT_MS = 3000;
@@ -47,6 +48,7 @@ export interface MessageAnchorOptions {
     messages: readonly ChatMessage[];
     loadUntilMessage: (messageId: string, targetCreatedAt?: string) => Promise<boolean>;
     onError: (message: string) => void;
+    followLinks?: boolean;
 }
 
 export interface MessageAnchor {
@@ -55,7 +57,7 @@ export interface MessageAnchor {
 }
 
 export function useMessageAnchor(options: MessageAnchorOptions): MessageAnchor {
-    const { messages, loadUntilMessage, onError } = options;
+    const { messages, loadUntilMessage, onError, followLinks = true } = options;
     const location = useLocation();
 
     const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
@@ -63,7 +65,8 @@ export function useMessageAnchor(options: MessageAnchorOptions): MessageAnchor {
     const hashLoadRef = useRef<string | null>(null);
     const releaseHoldRef = useRef<(() => void) | null>(null);
 
-    const targetMsgId = location.hash.startsWith(HASH_PREFIX) ? location.hash.slice(HASH_PREFIX.length) : null;
+    const targetMsgId =
+        followLinks && location.hash.startsWith(HASH_PREFIX) ? location.hash.slice(HASH_PREFIX.length) : null;
     const targetMsgCreatedAt = new URLSearchParams(location.search).get("at") ?? undefined;
     const pendingTargetMsgId = targetMsgId && handledHash !== targetMsgId ? targetMsgId : null;
 
@@ -153,12 +156,19 @@ export function useMessageAnchor(options: MessageAnchorOptions): MessageAnchor {
                 }
             };
 
-            if (messages.some(m => m.id === messageId)) {
+            if (messageElement(messageId)) {
                 scrollToEl(true);
                 return;
             }
 
-            const found = await loadUntilMessage(messageId, targetCreatedAt);
+            let found: boolean;
+            try {
+                found = await loadUntilMessage(messageId, targetCreatedAt);
+            } catch (err) {
+                onError(errorMessage(err, NOT_FOUND));
+                return;
+            }
+
             if (!found) {
                 onError(NOT_FOUND);
                 return;
@@ -168,7 +178,7 @@ export function useMessageAnchor(options: MessageAnchorOptions): MessageAnchor {
             setTimeout(() => scrollToEl(false), SETTLE_MS);
             setTimeout(() => scrollToEl(true), RESETTLE_MS);
         },
-        [messages, loadUntilMessage, onError, releaseAnchor],
+        [loadUntilMessage, onError, releaseAnchor],
     );
 
     return { highlightedMsgId, handleJumpToMessage };

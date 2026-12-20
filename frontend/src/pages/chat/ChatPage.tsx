@@ -52,6 +52,8 @@ export function ChatPage() {
         discardSend,
         hasMore,
         loadingMore,
+        gaps,
+        loadGap,
         loadUntilMessage,
         messagesContainerRef,
         messagesContentRef,
@@ -264,6 +266,8 @@ export function ChatPage() {
                                 entries={entries}
                                 hasMore={hasMore}
                                 loadingMore={loadingMore}
+                                gaps={gaps}
+                                onLoadGap={loadGap}
                                 highlightedMessageId={anchor.highlightedMsgId}
                                 editingMessageId={editingMessageId}
                                 viewerTimedOut={viewerTimedOut}
@@ -275,6 +279,7 @@ export function ChatPage() {
                                 onScroll={handleDmScroll}
                                 onLightbox={setLightboxSrc}
                                 onReply={setReplyingTo}
+                                onJump={anchor.handleJumpToMessage}
                                 onStartEditing={startEditing}
                                 onCancelEditing={cancelEditing}
                                 onToggleReaction={handleReactionToggle}
