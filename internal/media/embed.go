@@ -24,6 +24,9 @@ const (
 	EmbedTypeVideo   = "video"
 
 	previewBodyLimit = 256 * 1024
+	previewUserAgent = "UminekoCityOfBooks/1.0 (link preview)"
+	vxTwitterAPIURL  = "https://api.vxtwitter.com/"
+	xSiteName        = "X"
 )
 
 type (
@@ -37,11 +40,23 @@ type (
 		VideoID   string
 		SortOrder int
 	}
+
+	vxTwitterPost struct {
+		Text           string               `json:"text"`
+		UserName       string               `json:"user_name"`
+		UserScreenName string               `json:"user_screen_name"`
+		Media          []vxTwitterPostMedia `json:"media_extended"`
+	}
+
+	vxTwitterPostMedia struct {
+		ThumbnailURL string `json:"thumbnail_url"`
+	}
 )
 
 var (
-	urlRegex = regexp.MustCompile(`https?://[^\s<>"]+`)
-	ytRegex  = regexp.MustCompile(`^https?://(?:[a-z0-9-]+\.)*(?:youtube\.com/(?:watch\?v=|embed/|shorts/)|youtu\.be/)([a-zA-Z0-9_-]{11})`)
+	urlRegex   = regexp.MustCompile(`https?://[^\s<>"]+`)
+	ytRegex    = regexp.MustCompile(`^https?://(?:[a-z0-9-]+\.)*(?:youtube\.com/(?:watch\?v=|embed/|shorts/)|youtu\.be/)([a-zA-Z0-9_-]{11})`)
+	xPostRegex = regexp.MustCompile(`^https?://(?:(?:www|mobile)\.)?(?:x|twitter)\.com/([A-Za-z0-9_]+/status/[0-9]+)`)
 
 	previewClient = httpclient.New(5*time.Second, httpclient.WithPublicAddressesOnly(), httpclient.WithMaxRedirects(2))
 )
@@ -59,7 +74,52 @@ func ParseEmbed(ctx context.Context, rawURL string) *Embed {
 		}
 	}
 
+	if matches := xPostRegex.FindStringSubmatch(rawURL); len(matches) == 2 {
+		return fetchXPost(ctx, rawURL, matches[1])
+	}
+
 	return fetchPreview(ctx, rawURL)
+}
+
+func fetchXPost(ctx context.Context, rawURL, postPath string) *Embed {
+	var post vxTwitterPost
+	err := previewClient.JSON(ctx, httpclient.Request{
+		Method: http.MethodGet,
+		URL:    vxTwitterAPIURL + postPath,
+		Header: http.Header{"User-Agent": {previewUserAgent}},
+	}, &post)
+	if err != nil {
+		logger.Ctx(ctx).Warn().Err(err).Str("url", rawURL).Msg("X post preview could not be fetched from vxTwitter, showing no card")
+
+		return nil
+	}
+
+	return xPostEmbed(rawURL, post)
+}
+
+func xPostEmbed(rawURL string, post vxTwitterPost) *Embed {
+	if post.UserName == "" && post.Text == "" {
+		return nil
+	}
+
+	title := post.UserName
+	if post.UserScreenName != "" {
+		title = fmt.Sprintf("%s (@%s)", post.UserName, post.UserScreenName)
+	}
+
+	var image string
+	if len(post.Media) > 0 {
+		image = post.Media[0].ThumbnailURL
+	}
+
+	return &Embed{
+		URL:      rawURL,
+		Type:     EmbedTypeLink,
+		Title:    title,
+		Desc:     post.Text,
+		Image:    image,
+		SiteName: xSiteName,
+	}
 }
 
 func extractYouTubeID(rawURL string) string {
@@ -79,7 +139,7 @@ func fetchPreview(ctx context.Context, rawURL string) *Embed {
 	resp, err := previewClient.Do(ctx, httpclient.Request{
 		Method: http.MethodGet,
 		URL:    rawURL,
-		Header: http.Header{"User-Agent": {"UminekoCityOfBooks/1.0 (link preview)"}},
+		Header: http.Header{"User-Agent": {previewUserAgent}},
 	})
 	if err != nil {
 		return nil

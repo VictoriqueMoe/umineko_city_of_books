@@ -125,6 +125,90 @@ func TestParseOGFromHTML_AConnectionThatDiesMidPageIsAnErrorNotAShortPage(t *tes
 	assert.Nil(t, got)
 }
 
+func TestXPostRegex(t *testing.T) {
+	tests := []struct {
+		name string
+		url  string
+		want string
+	}{
+		{name: "x post", url: "https://x.com/bernkarstel/status/2134677545966616734", want: "bernkarstel/status/2134677545966616734"},
+		{name: "twitter post", url: "https://twitter.com/bernkarstel/status/2134677545966616734", want: "bernkarstel/status/2134677545966616734"},
+		{name: "www subdomain", url: "https://www.x.com/bernkarstel/status/2134677545966616734", want: "bernkarstel/status/2134677545966616734"},
+		{name: "mobile subdomain", url: "https://mobile.twitter.com/bernkarstel/status/2134677545966616734", want: "bernkarstel/status/2134677545966616734"},
+		{name: "query is left off the path", url: "https://x.com/bernkarstel/status/2134677545966616734?s=20", want: "bernkarstel/status/2134677545966616734"},
+		{name: "profile is not a post", url: "https://x.com/bernkarstel", want: ""},
+		{name: "spoofed host is rejected", url: "https://notx.com/bernkarstel/status/2134677545966616734", want: ""},
+		{name: "host in path is rejected", url: "https://evil.com/x.com/bernkarstel/status/2134677545966616734", want: ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// given
+			rawURL := tc.url
+
+			// when
+			matches := xPostRegex.FindStringSubmatch(rawURL)
+
+			// then
+			if tc.want == "" {
+				assert.Nil(t, matches)
+				return
+			}
+
+			require.Len(t, matches, 2)
+			assert.Equal(t, tc.want, matches[1])
+		})
+	}
+}
+
+func TestXPostEmbed_CarriesTheAuthorTextAndFirstPicture(t *testing.T) {
+	// given
+	post := vxTwitterPost{
+		Text:           "im crying why is virgilia's outfit in a german museum",
+		UserName:       "clair",
+		UserScreenName: "bernkarstel",
+		Media: []vxTwitterPostMedia{
+			{ThumbnailURL: "https://pbs.twimg.com/media/first.jpg"},
+			{ThumbnailURL: "https://pbs.twimg.com/media/second.jpg"},
+		},
+	}
+
+	// when
+	got := xPostEmbed("https://x.com/bernkarstel/status/2134677545966616734", post)
+
+	// then
+	require.NotNil(t, got)
+	assert.Equal(t, EmbedTypeLink, got.Type)
+	assert.Equal(t, "https://x.com/bernkarstel/status/2134677545966616734", got.URL)
+	assert.Equal(t, "clair (@bernkarstel)", got.Title)
+	assert.Equal(t, "im crying why is virgilia's outfit in a german museum", got.Desc)
+	assert.Equal(t, "https://pbs.twimg.com/media/first.jpg", got.Image)
+	assert.Equal(t, "X", got.SiteName)
+}
+
+func TestXPostEmbed_ATextOnlyPostHasNoPicture(t *testing.T) {
+	// given
+	post := vxTwitterPost{Text: "Rokkenjima", UserName: "Beatrice", UserScreenName: "goldenwitch"}
+
+	// when
+	got := xPostEmbed("https://x.com/goldenwitch/status/1", post)
+
+	// then
+	require.NotNil(t, got)
+	assert.Empty(t, got.Image)
+}
+
+func TestXPostEmbed_DropsAResultWithNothingWorthShowing(t *testing.T) {
+	// given
+	post := vxTwitterPost{}
+
+	// when
+	got := xPostEmbed("https://x.com/bernkarstel/status/2134677545966616734", post)
+
+	// then an empty card must never be stored or rendered
+	assert.Nil(t, got)
+}
+
 func TestLinkEmbed_CarriesEveryOpenGraphField(t *testing.T) {
 	// given
 	og := map[string]string{
