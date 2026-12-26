@@ -210,16 +210,80 @@ func decodeLimits(maxPixels, threads int) []string {
 	return []string{"-threads", strconv.Itoa(threads), "-max_pixels", strconv.Itoa(min(maxPixels, math.MaxInt32))}
 }
 
+func transparencyArgs(ctx context.Context, videoPath string, limits []string) ([]string, error) {
+	args := slices.Concat(limits, []string{
+		"-v", "error",
+		"-select_streams", "v:0",
+		"-show_entries", "stream_tags=alpha_mode,ALPHA_MODE",
+		"-of", "default=noprint_wrappers=1:nokey=1",
+		videoPath,
+	})
+
+	cmd := exec.CommandContext(ctx, "ffprobe", args...)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("ffprobe transparency: %w", err)
+	}
+
+	if strings.TrimSpace(string(out)) != "1" {
+		return nil, nil
+	}
+
+	return []string{"-metadata:s:v:0", "alpha_mode=1"}, nil
+}
+
+func stripWebMMetadata(job Job, threads int) (string, error) {
+	videoPath := job.InputPath
+	tmpOutput := replaceExt(videoPath, ".tmp.webm")
+	limits := decodeLimits(job.MaxPixels, threads)
+
+	ctx, cancel := context.WithTimeout(context.Background(), videoJobTimeout)
+	defer cancel()
+
+	transparency, err := transparencyArgs(ctx, videoPath, limits)
+	if err != nil {
+		return "", err
+	}
+
+	args := slices.Concat(limits, []string{
+		"-i", videoPath,
+		"-map", "0:V",
+		"-map", "0:a?",
+		"-map", "0:s?",
+		"-map_metadata", "-1",
+		"-map_chapters", "-1",
+	}, transparency, []string{
+		"-c", "copy",
+		"-y",
+		tmpOutput,
+	})
+
+	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		_ = os.Remove(tmpOutput)
+
+		return "", fmt.Errorf("ffmpeg strip metadata: %w: %s", err, string(out))
+	}
+
+	if err := os.Rename(tmpOutput, videoPath); err != nil {
+		_ = os.Remove(tmpOutput)
+
+		return "", fmt.Errorf("rename output: %w", err)
+	}
+
+	return videoPath, nil
+}
+
 func encodeVideo(job Job, threads int) (string, error) {
 	inputPath := job.InputPath
 
 	if strings.HasSuffix(strings.ToLower(inputPath), ".webm") {
-		return inputPath, nil
+		return stripWebMMetadata(job, threads)
 	}
 
 	outputPath := replaceExt(inputPath, ".mp4")
 	if inputPath == outputPath {
-		return inputPath, nil
+		return inputPath, stripMP4Metadata(inputPath)
 	}
 
 	tmpOutput := replaceExt(outputPath, ".tmp.mp4")
@@ -230,6 +294,8 @@ func encodeVideo(job Job, threads int) (string, error) {
 	args := slices.Concat(decodeLimits(job.MaxPixels, threads), []string{
 		"-i", inputPath,
 		"-threads", strconv.Itoa(threads),
+		"-map_metadata", "-1",
+		"-map_chapters", "-1",
 		"-c:v", "libx264",
 		"-preset", "medium",
 		"-crf", ffmpegCRF,
