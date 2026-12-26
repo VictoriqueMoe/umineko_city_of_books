@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -201,7 +202,13 @@ func keepOnlyRotation(ctx context.Context, exifPath string) (bool, error) {
 		return false, nil
 	}
 
-	if err := os.WriteFile(filepath.Clean(exifPath), rotationExif(orientation), 0o600); err != nil {
+	out, err := os.Create(filepath.Clean(exifPath))
+	if err != nil {
+		return false, fmt.Errorf("create webp rotation: %w", err)
+	}
+
+	_, writeErr := out.Write(rotationExif(orientation))
+	if err := errors.Join(writeErr, out.Close()); err != nil {
 		return false, fmt.Errorf("write webp rotation: %w", err)
 	}
 

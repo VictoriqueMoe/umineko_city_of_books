@@ -1,8 +1,10 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"math"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -151,6 +153,38 @@ func TestEncodeVideo_KeepsRotation(t *testing.T) {
 			assert.Contains(t, videoTags(t, got), "rotation=90")
 		})
 	}
+}
+
+func TestEncodeVideo_KeepsColour(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+
+	// given a phone video whose colour label leaves one value unspecified
+	input := filepath.Join(t.TempDir(), "clip.mp4")
+	out, err := exec.Command("ffmpeg", "-f", "lavfi", "-i", "color=red:s=64x64:d=0.2",
+		"-vf", "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
+		"-c:v", "libx264", "-metadata", "title=private", input).CombinedOutput()
+	require.NoError(t, err, string(out))
+
+	complete := []byte("colrnclx\x00\x01\x00\x01\x00\x01\x00")
+	partial := []byte("colrnclx\x00\x01\x00\x02\x00\x01\x00")
+
+	video, err := os.ReadFile(input)
+	require.NoError(t, err)
+	require.Equal(t, 1, bytes.Count(video, complete))
+	require.NoError(t, os.WriteFile(input, bytes.Replace(video, complete, partial, 1), 0o600))
+
+	// when
+	got, err := encodeVideo(Job{InputPath: input}, 1)
+
+	// then
+	require.NoError(t, err)
+
+	stripped, err := os.ReadFile(got)
+	require.NoError(t, err)
+	assert.Equal(t, 1, bytes.Count(stripped, partial))
+	assert.NotContains(t, string(stripped), "private")
 }
 
 func videoTags(t *testing.T, path string) string {

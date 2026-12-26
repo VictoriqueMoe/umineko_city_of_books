@@ -6,7 +6,6 @@ import (
 	"math"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"runtime/pprof"
 	"slices"
@@ -212,10 +211,6 @@ func decodeLimits(maxPixels, threads int) []string {
 }
 
 func transparencyArgs(ctx context.Context, videoPath string, limits []string) ([]string, error) {
-	if !strings.HasSuffix(strings.ToLower(videoPath), ".webm") {
-		return nil, nil
-	}
-
 	args := slices.Concat(limits, []string{
 		"-v", "error",
 		"-select_streams", "v:0",
@@ -237,9 +232,9 @@ func transparencyArgs(ctx context.Context, videoPath string, limits []string) ([
 	return []string{"-metadata:s:v:0", "alpha_mode=1"}, nil
 }
 
-func stripVideoMetadata(job Job, threads int) (string, error) {
+func stripWebMMetadata(job Job, threads int) (string, error) {
 	videoPath := job.InputPath
-	tmpOutput := replaceExt(videoPath, ".tmp"+filepath.Ext(videoPath))
+	tmpOutput := replaceExt(videoPath, ".tmp.webm")
 	limits := decodeLimits(job.MaxPixels, threads)
 
 	ctx, cancel := context.WithTimeout(context.Background(), videoJobTimeout)
@@ -259,7 +254,6 @@ func stripVideoMetadata(job Job, threads int) (string, error) {
 		"-map_chapters", "-1",
 	}, transparency, []string{
 		"-c", "copy",
-		"-movflags", "+faststart",
 		"-y",
 		tmpOutput,
 	})
@@ -284,12 +278,12 @@ func encodeVideo(job Job, threads int) (string, error) {
 	inputPath := job.InputPath
 
 	if strings.HasSuffix(strings.ToLower(inputPath), ".webm") {
-		return stripVideoMetadata(job, threads)
+		return stripWebMMetadata(job, threads)
 	}
 
 	outputPath := replaceExt(inputPath, ".mp4")
 	if inputPath == outputPath {
-		return stripVideoMetadata(job, threads)
+		return inputPath, stripMP4Metadata(inputPath)
 	}
 
 	tmpOutput := replaceExt(outputPath, ".tmp.mp4")
