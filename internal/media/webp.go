@@ -2,11 +2,13 @@ package media
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -129,6 +131,10 @@ func reencodeWebPInPlace(ctx context.Context, inputPath string, opts WebPOptions
 		}
 		if isAnimatedWebPError(err) {
 			logger.Ctx(ctx).Debug().Str("path", inputPath).Msg("skipping animated webp re-encode")
+			if err := stripWebPMetadata(ctx, inputPath); err != nil {
+				return "", err
+			}
+
 			return inputPath, nil
 		}
 		return "", err
@@ -146,6 +152,96 @@ func reencodeWebPInPlace(ctx context.Context, inputPath string, opts WebPOptions
 		return "", err
 	}
 	return inputPath, nil
+}
+
+func stripWebPMetadata(ctx context.Context, path string) error {
+	exifPath := replaceExt(path, ".exif")
+	defer func() {
+		_ = os.Remove(exifPath)
+	}()
+
+	hasExif, err := runWebpmux(ctx, "-get", "exif", path, "-o", exifPath)
+	if err != nil {
+		return err
+	}
+
+	if hasExif {
+		rotated, err := keepOnlyRotation(ctx, exifPath)
+		if err != nil {
+			return err
+		}
+
+		edit := []string{"-strip", "exif"}
+		if rotated {
+			edit = []string{"-set", "exif", exifPath}
+		}
+
+		if err := editWebP(ctx, path, edit...); err != nil {
+			return err
+		}
+	}
+
+	return editWebP(ctx, path, "-strip", "xmp")
+}
+
+func keepOnlyRotation(ctx context.Context, exifPath string) (bool, error) {
+	exif, err := os.ReadFile(filepath.Clean(exifPath))
+	if err != nil {
+		return false, fmt.Errorf("read webp exif: %w", err)
+	}
+
+	orientation, err := exifOrientation(bytes.TrimPrefix(exif, []byte(exifPreamble)))
+	if err != nil {
+		logger.Ctx(ctx).Warn().Err(err).Str("path", exifPath).Msg("webp exif is unreadable, removing all of it")
+
+		return false, nil
+	}
+
+	if orientation <= 1 {
+		return false, nil
+	}
+
+	if err := os.WriteFile(exifPath, rotationExif(orientation), 0o600); err != nil {
+		return false, fmt.Errorf("write webp rotation: %w", err)
+	}
+
+	return true, nil
+}
+
+func editWebP(ctx context.Context, path string, edit ...string) error {
+	tmpPath := replaceExt(path, ".tmp.webp")
+
+	edited, err := runWebpmux(ctx, slices.Concat(edit, []string{path, "-o", tmpPath})...)
+	if err != nil {
+		_ = os.Remove(tmpPath)
+
+		return err
+	}
+
+	if !edited {
+		return nil
+	}
+
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+
+		return fmt.Errorf("rename stripped webp: %w", err)
+	}
+
+	return nil
+}
+
+func runWebpmux(ctx context.Context, args ...string) (bool, error) {
+	out, err := exec.CommandContext(ctx, "webpmux", args...).CombinedOutput()
+	if err == nil {
+		return true, nil
+	}
+
+	if strings.Contains(string(out), "WEBP_MUX_NOT_FOUND") {
+		return false, nil
+	}
+
+	return false, fmt.Errorf("webpmux: %w: %s", err, string(out))
 }
 
 func isAnimatedWebPError(err error) bool {

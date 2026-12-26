@@ -130,3 +130,23 @@ func exifOrientation(tiff []byte) (int, error) {
 
 	return 0, nil
 }
+
+func rotationExif(orientation int) []byte {
+	const (
+		tiffMagic = 42
+		shortType = 3
+	)
+
+	order := binary.LittleEndian
+	tiff := []byte("II")
+	tiff = order.AppendUint16(tiff, tiffMagic)
+	tiff = order.AppendUint32(tiff, tiffHeaderSize)
+
+	tiff = order.AppendUint16(tiff, 1)
+	tiff = order.AppendUint16(tiff, orientationTag)
+	tiff = order.AppendUint16(tiff, shortType)
+	tiff = order.AppendUint32(tiff, 1)
+	tiff = order.AppendUint32(tiff, uint32(orientation))
+
+	return order.AppendUint32(tiff, 0)
+}

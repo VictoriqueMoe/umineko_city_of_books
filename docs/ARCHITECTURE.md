@@ -733,7 +733,8 @@ Every upload is first written to its own staging directory, `<upload_dir>/.stagi
    │   q72 1600px banners, EXIF auto-orient,     │
    │   GIF → animated WebP via ffmpeg            │
    │ video worker → ffmpeg libx264 CRF 28,       │
-   │   AAC 128k, faststart; .webm untouched      │
+   │   AAC 128k, faststart; .mp4 and .webm only  │
+   │   lose their metadata, never re-encoded     │
    └───────┬─────────────────────────────────────┘
            │
            ▼
@@ -743,7 +744,7 @@ Every upload is first written to its own staging directory, `<upload_dir>/.stagi
           WebP thumbnail which is committed too; the staging dir is removed
 ```
 
-The image path is synchronous on purpose. `SaveImage` enqueues the job and selects on the result, the error, and the request context, so a failed or dropped encode surfaces as a failed upload instead of a media row pointing at a file nobody will serve. A `.webp` upload is re-encoded in place, and an animated one is left alone. The video path is fire and forget: if the transcode fails, the row keeps pointing at the raw upload and the failure is logged.
+The image path is synchronous on purpose. `SaveImage` enqueues the job and selects on the result, the error, and the request context, so a failed or dropped encode surfaces as a failed upload instead of a media row pointing at a file nobody will serve. A `.webp` upload is re-encoded in place, and an animated one is not re-encoded, only stripped of its metadata. Everything stored loses its metadata except what is needed to show it: rotation, colour and transparency. The video path is fire and forget: if the transcode fails, the row keeps pointing at the raw upload and the failure is logged.
 
 If the queue is full the job is dropped and its error callback fires immediately rather than back-pressuring the request. Shutdown behaves the same way: the processor stops accepting work, waits up to 15 seconds for in-flight encodes, then fails whatever is still queued.
 
