@@ -201,7 +201,7 @@ func keepOnlyRotation(ctx context.Context, exifPath string) (bool, error) {
 		return false, nil
 	}
 
-	if err := os.WriteFile(exifPath, rotationExif(orientation), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Clean(exifPath), rotationExif(orientation), 0o600); err != nil {
 		return false, fmt.Errorf("write webp rotation: %w", err)
 	}
 
